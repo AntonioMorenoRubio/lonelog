@@ -112,7 +112,8 @@ export class ThreadBrowserView extends ItemView {
 			visibleNpcCount +
 			this.parsedElements.locations.size +
 			this.parsedElements.threads.size +
-			this.parsedElements.pcs.size;
+			this.parsedElements.pcs.size +
+			this.parsedElements.events.length;
 
 		header.createSpan({
 			text: `${totalCount} ${t("views.items")}`,
@@ -146,6 +147,10 @@ export class ThreadBrowserView extends ItemView {
 
 		if (this.parsedElements.threads.size > 0) {
 			this.renderThreadSection(container, this.parsedElements.threads);
+		}
+
+		if (this.parsedElements.events.length > 0) {
+		    this.renderEventSection(container, this.parsedElements.events);
 		}
 
 		// Phase 4: Tags navigation
@@ -286,6 +291,99 @@ export class ThreadBrowserView extends ItemView {
 					thread.mentions
 				);
 			});
+	}
+
+	private renderEventSection(
+	    container: HTMLElement,
+	    events: ParsedElements["events"]
+	): void {
+	    const section = container.createDiv({
+	        cls: "lonelog-thread-section",
+	    });
+
+	    const sectionHeader = section.createDiv({
+	        cls: "lonelog-thread-section-header",
+	    });
+
+	    sectionHeader.createEl("h5", {
+	        text: t("views.events-header"),
+	    });
+
+	    sectionHeader.createSpan({
+	        text: `${events.length}`,
+	        cls: "lonelog-section-count",
+	    });
+
+	    const list = section.createDiv({
+	        cls: "lonelog-thread-list",
+	    });
+
+	    events.forEach((event) => {
+	        const item = list.createDiv({
+	            cls: "lonelog-thread-item",
+	        });
+
+	        const nameRow = item.createDiv({
+	            cls: "lonelog-thread-item-name-row",
+	        });
+
+	        const nameBtn = nameRow.createEl("button", {
+	            text: event.name,
+	            cls: "lonelog-thread-item-name",
+	        });
+
+	        nameBtn.addEventListener("click", () => {
+	            this.jumpToLine(event.line);
+	        });
+
+	        const mentionsNav = item.createDiv({
+	            cls: "lonelog-mentions-nav",
+	        });
+
+	        // Declaration is always button 1.
+	        const declarationMarker = mentionsNav.createDiv({
+	            cls: "lonelog-event-marker",
+	        });
+
+	        const declarationBtn = declarationMarker.createEl("button", {
+	            text: "1",
+	            cls: "lonelog-mention-btn",
+	        });
+
+	        declarationBtn.addEventListener("click", () => {
+	            this.jumpToLine(event.line);
+	        });
+
+	        if (event.sceneNumber) {
+	            declarationMarker.createSpan({
+	                text: event.sceneNumber,
+	                cls: "lonelog-event-scene-badge",
+	            });
+	        }
+
+	        // References follow the declaration.
+	        event.references.forEach((reference, index) => {
+	            const referenceMarker = mentionsNav.createDiv({
+	                cls: "lonelog-event-marker",
+	            });
+
+	            const referenceBtn = referenceMarker.createEl("button", {
+	                text: `${index + 2}`,
+	                cls: "lonelog-mention-btn",
+	            });
+
+	            referenceBtn.addEventListener("click", () => {
+	                this.jumpToLine(reference.line);
+	            });
+
+	            if (reference.sceneNumber) {
+	                referenceMarker.createSpan({
+	                    text: reference.sceneNumber,
+	                    cls: "lonelog-event-scene-badge",
+	                });
+	            }
+	        });
+	    });
 	}
 
 	private renderEntityItem(

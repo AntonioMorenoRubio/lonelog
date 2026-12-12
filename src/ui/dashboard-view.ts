@@ -97,6 +97,9 @@ export class DashboardView extends ItemView {
 		// Progress Section
 		this.renderProgress(rightCol);
 
+		// Events Section
+		this.renderEvents(rightCol);
+
 		// Dungeon Section
 		this.renderDungeon(rightCol);
 
@@ -201,6 +204,43 @@ export class DashboardView extends ItemView {
 			
 			card.addEventListener("click", () => this.jumpToLine(item.line));
 		});
+	}
+
+	private renderEvents(container: HTMLElement): void {
+	    const section = container.createDiv({ cls: "ll-dashboard-section" });
+	    section.createEl("h2", { text: t("views.events-header") });
+
+	    if (!this.elements || this.elements.events.length === 0) {
+	        section.createDiv({
+	            text: t("views.no-events"),
+	            cls: "ll-empty-hint",
+	        });
+	        return;
+	    }
+
+	    const list = section.createDiv({ cls: "ll-entity-list" });
+
+	    this.elements.events.forEach(event => {
+	        const item = list.createDiv({ cls: "ll-entity-item" });
+
+	        item.createSpan({
+	            text: event.name,
+	            cls: "ll-entity-name",
+	        });
+
+			const sceneLabel = event.sceneNumber;
+
+	        if (sceneLabel) {
+	            item.createSpan({
+	                text: sceneLabel,
+	                cls: "ll-thread-status",
+	            });
+	        }
+
+	        item.addEventListener("click", () => {
+	            this.jumpToLine(event.line);
+	        });
+	    });
 	}
 
 	private renderDungeon(container: HTMLElement): void {

@@ -5,6 +5,102 @@ describe('NotationParser', () => {
 		NotationParser.clearCache();
 	});
 
+	test('parses independent event declarations with their own references', () => {
+	    const content = [
+	        '## Session 1',
+	        '### S1',
+	        '[E:Bridge Collapse]',
+	        '## Session 2',
+	        '### S2',
+	        '[#E:Bridge Collapse]',
+	        '## Session 3',
+	        '### S3',
+	        '[E:Bridge Collapse]',
+	        '## Session 4',
+	        '### S4',
+	        '[#E:Bridge Collapse]',
+	    ].join('\n');
+
+	    const result = NotationParser.parse(content);
+
+	    expect(result.events).toHaveLength(2);
+
+	    expect(result.events[0]).toMatchObject({
+	        name: 'Bridge Collapse',
+	        line: 2,
+	        references: [
+				{ line: 5, sceneNumber: 'S2' },
+			],
+	        sessionNumber: 1,
+	        sceneNumber: 'S1',
+	    });
+
+	    expect(result.events[1]).toMatchObject({
+	        name: 'Bridge Collapse',
+	        line: 8,
+	        references: [
+				{ line: 11, sceneNumber: 'S4' },
+			],
+	        sessionNumber: 3,
+	        sceneNumber: 'S3',
+	    });
+	});
+
+	test('does not resolve references without a preceding declaration', () => {
+	    const content = [
+	        '[#E:Bridge Collapse]',
+	        '[E:Bridge Collapse]',
+	        '[#E:Bridge Collapse]',
+	    ].join('\n');
+
+	    const result = NotationParser.parse(content);
+
+	    expect(result.events).toHaveLength(1);
+	    expect(result.events[0]?.references).toEqual([
+			{ line: 2, sceneNumber: undefined },
+		]);
+	});
+
+	test('does not merge declarations with the same name', () => {
+	    const content = [
+	        '[E:Bridge Collapse]',
+	        '[E:Bridge Collapse]',
+	        '[E:Duke Assassinated]',
+	    ].join('\n');
+
+	    const result = NotationParser.parse(content);
+
+	    expect(result.events).toHaveLength(3);
+	    expect(result.events.map(event => event.name)).toEqual([
+	        'Bridge Collapse',
+	        'Bridge Collapse',
+	        'Duke Assassinated',
+	    ]);
+	});
+
+	test('parses legacy E counters as clocks, not events', () => {
+	    const content = [
+	        '[E:Alert 2/6]',
+	        '[Clock:Ritual 5/12]',
+	    ].join('\n');
+
+	    const result = NotationParser.parse(content);
+
+	    expect(result.events).toHaveLength(0);
+
+	    const alert = result.progress.find(
+	        p => p.type === 'clock' && p.name === 'Alert'
+	    );
+	    expect(alert?.current).toBe(2);
+	    expect(alert?.max).toBe(6);
+
+	    const ritual = result.progress.find(
+	        p => p.type === 'clock' && p.name === 'Ritual'
+	    );
+	    expect(ritual?.current).toBe(5);
+	    expect(ritual?.max).toBe(12);
+	});
+
 	test('parses NPC tags correctly', () => {
 		const content = '[N:Jonah|friendly|wounded]';
 		const result = NotationParser.parse(content);

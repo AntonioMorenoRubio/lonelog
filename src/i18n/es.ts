@@ -296,6 +296,8 @@ export default {
 		"partylog-structured-state": "Estado estructurado",
 		"partylog-interludes": "Interludios",
 		"progress-header": "Rastreador de progreso",
+		"events-header": "Eventos",
+		"no-events": "No hay eventos registrados",
 		"story-header": "Elementos de historia",
 		"scene-nav-header": "Navegador de escenas",
 		"dungeon-header": "Estado de Mazmorra",
