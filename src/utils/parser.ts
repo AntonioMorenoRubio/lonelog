@@ -19,6 +19,7 @@ export interface ParserOptions {
 export interface ParsedEntity {
 	name: string;
 	tags: string[];
+	quantity?: number;
 	mentions: number[];
 	firstMention: number;
 	lastMention: number;
@@ -360,6 +361,7 @@ export interface ParsedSession {
 export interface ParsedCombatant {
 	name: string;
 	type: "pc" | "foe" | "ally";
+	quantity?: number;
 	stats: string[];
 	line: number;
 }
@@ -491,7 +493,25 @@ export class NotationParser {
 		while ((match = npcRegex.exec(content)) !== null) {
 			if (!match[1]) continue;
 			if (match[0]?.startsWith("[#")) continue;
-			this.parseEntity(match, content, npcs);
+			const name = match[1].trim();
+			const existing = npcs.get(name);
+
+			const rawTags = (match[3] || "")
+				.split("|")
+				.map(tag => tag.trim())
+				.filter(tag => tag);
+
+			const parsedQuantity = this.parseQuantity(
+				rawTags,
+				existing?.quantity
+			);
+
+			this.parseEntity(match, content, npcs, parsedQuantity.tags);
+
+			const npc = npcs.get(name);
+			if (npc) {
+				npc.quantity = parsedQuantity.quantity;
+			}
 		}
 
 		if (options?.enableNpcArchiving) {
@@ -1540,12 +1560,20 @@ export class NotationParser {
 					const name = m[2].trim();
 					const statsStr = m[3] || "";
 					const stats = statsStr.split("|").map(s => s.trim()).filter(s => s);
+					const previous = currentEncounter.combatants.get(name);
+
+					const parsedQuantity = type === "foe"
+						? this.parseQuantity(stats, previous?.quantity)
+						: { quantity: undefined, tags: stats };
 
 					// In combat, we care about the LATEST stats for a name in this encounter
 					currentEncounter.combatants.set(name, {
 						name,
 						type,
-						stats,
+						stats: type === "foe" && parsedQuantity.tags.length === 0
+							? (previous?.stats ?? [])
+							: parsedQuantity.tags,
+						quantity: parsedQuantity.quantity,
 						line: index
 					});
 				}
@@ -1567,15 +1595,59 @@ export class NotationParser {
 		return encounters;
 	}
 
-	private static parseEntity(match: RegExpExecArray, content: string, entity: Map<string, ParsedEntity>) {
+	private static parseQuantity(
+		parts: string[],
+		previousQuantity?: number
+	): { quantity?: number; tags: string[] } {
+		let effectiveQuantity = previousQuantity ?? 1;
+		let hasQuantityOperation = false;
+		const remainingTags: string[] = [];
+
+		for (const part of parts) {
+			const token = part.trim();
+			const match = token.match(
+				/^(?:×|x)(?:(\d+)(?:->|→|>)(\d+)|([+-]\d+)|(\d+))$/i
+			);
+
+			if (!match) {
+				remainingTags.push(part);
+				continue;
+			}
+
+			hasQuantityOperation = true;
+
+			if (match[2] !== undefined) {
+				// Transition: x3>1, x3->1, x3→1
+				effectiveQuantity = Number(match[2]);
+			} else if (match[3] !== undefined) {
+				// Relative change: x+2, x-1
+				effectiveQuantity += Number(match[3]);
+			} else if (match[4] !== undefined) {
+				// Absolute quantity: x4
+				effectiveQuantity = Number(match[4]);
+			}
+
+			effectiveQuantity = Math.max(0, effectiveQuantity);
+		}
+
+		return {
+			quantity: hasQuantityOperation ? effectiveQuantity : undefined,
+			tags: remainingTags,
+		};
+	}
+
+	private static parseEntity(
+		match: RegExpExecArray,
+		content: string,
+		entity: Map<string, ParsedEntity>,
+		tagsOverride?: string[]
+	) {
 		if (!match[1]) return;
 		const name = match[1].trim();
-		const tagsStr = match[3] || "";
-		const tags = tagsStr
+		const tags = tagsOverride ?? (match[3] || "")
 			.split("|")
 			.map((t: string) => t.trim())
 			.filter((t: string) => t);
-
 
 		// Find line number
 		const lineNum = this.getLineNumber(content, match.index);

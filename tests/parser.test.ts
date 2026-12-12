@@ -120,6 +120,51 @@ describe('NotationParser', () => {
 		expect(result.npcs.get('Jonah')?.mentions).toHaveLength(2);
 	});
 
+
+	test('parses NPC quantities and ASCII x notation', () => {
+		const result = NotationParser.parse(`
+			[N:Guard|friendly|×4]
+			[N:Bandit|x6]
+		`);
+
+		expect(result.npcs.get('Guard')?.quantity).toBe(4);
+		expect(result.npcs.get('Guard')?.tags).toEqual(['friendly']);
+		expect(result.npcs.get('Bandit')?.quantity).toBe(6);
+	});
+
+	test('updates NPC quantities using absolute, relative and transition notation', () => {
+		const result = NotationParser.parse([
+			'[N:Guard|x4]',
+			'[N:Guard|x2]',
+			'[N:Guard|x+3]',
+			'[N:Guard|×-2]',
+		].join('\n'));
+
+		expect(result.npcs.get('Guard')?.quantity).toBe(3);
+
+		const transitioned = NotationParser.parse('[N:Guard|×3>1]');
+		expect(transitioned.npcs.get('Guard')?.quantity).toBe(1);
+	});
+
+	test('resets NPC quantity to implicit one when a mention omits it', () => {
+		const result = NotationParser.parse([
+			'[N:Guard|x4]',
+			'[N:Guard]',
+		].join('\n'));
+
+		expect(result.npcs.get('Guard')?.quantity).toBeUndefined();
+	});
+
+	test('relative NPC quantity operations start from implicit one and clamp at zero', () => {
+		const result = NotationParser.parse([
+			'[N:Guard]',
+			'[N:Guard|x+2]',
+			'[N:Guard|x-5]',
+		].join('\n'));
+
+		expect(result.npcs.get('Guard')?.quantity).toBe(0);
+	});
+
 	test('preserves existing PC stats when a later mention updates only one field', () => {
 		const content = `
 			[PC:Primus|HIT 3|GRIT 5|WILL 4]
@@ -715,6 +760,75 @@ describe('NotationParser', () => {
 		expect(NotationParser.getCombatEncounterAtLine(parsed.combat, 1)?.id).toBe('combat-0');
 		expect(NotationParser.getCombatEncounterAtLine(parsed.combat, 3)).toBeNull();
 		expect(NotationParser.getCombatEncounterAtLine(parsed.combat, 5)?.id).toBe('combat-4');
+	});
+
+
+	test('parses combatant quantities separately from stats', () => {
+		const parsed = NotationParser.parse([
+			'[COMBAT]',
+			'[F:Goblins|HP 3|x4|pos:Close]',
+			'[/COMBAT]',
+		].join('\n'));
+
+		const goblins = parsed.combat[0]?.combatants.get('Goblins');
+
+		expect(goblins?.quantity).toBe(4);
+		expect(goblins?.stats).toEqual(['HP 3', 'pos:Close']);
+	});
+
+	test('updates combatant quantities across mentions', () => {
+		const parsed = NotationParser.parse([
+			'[COMBAT]',
+			'[F:Goblins|HP 3|x4]',
+			'[F:Goblins|x2]',
+			'[F:Goblins|x+3]',
+			'[F:Goblins|x-1]',
+			'[/COMBAT]',
+		].join('\n'));
+
+		expect(parsed.combat[0]?.combatants.get('Goblins')?.quantity).toBe(4);
+	});
+
+	test('resets combatant quantity when a later mention omits it', () => {
+		const parsed = NotationParser.parse([
+			'[COMBAT]',
+			'[F:Goblins|x4]',
+			'[F:Goblins|HP 3]',
+			'[/COMBAT]',
+		].join('\n'));
+
+		const goblins = parsed.combat[0]?.combatants.get('Goblins');
+
+		expect(goblins?.quantity).toBeUndefined();
+		expect(goblins?.stats).toEqual(['HP 3']);
+	});
+
+	test('keeps combatant quantities independent between encounters', () => {
+		const parsed = NotationParser.parse([
+			'[COMBAT]',
+			'[F:Goblins|x4]',
+			'[/COMBAT]',
+			'[COMBAT]',
+			'[F:Goblins]',
+			'[/COMBAT]',
+		].join('\n'));
+
+		expect(parsed.combat[0]?.combatants.get('Goblins')?.quantity).toBe(4);
+		expect(parsed.combat[1]?.combatants.get('Goblins')?.quantity).toBeUndefined();
+	});
+
+	test('preserves foe stats when a later mention only updates quantity', () => {
+		const parsed = NotationParser.parse([
+			'[COMBAT]',
+			'[F:Goblins|x4|HP 3 each|pos:Close]',
+			'[F:Goblins|x3]',
+			'[/COMBAT]',
+		].join('\n'));
+
+		const goblins = parsed.combat[0]?.combatants.get('Goblins');
+
+		expect(goblins?.quantity).toBe(3);
+		expect(goblins?.stats).toEqual(['HP 3 each', 'pos:Close']);
 	});
 
 	test('marks NPCs as archived only when enableNpcArchiving is enabled and respects tag updates', () => {

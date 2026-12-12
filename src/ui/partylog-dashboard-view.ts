@@ -528,6 +528,14 @@ export class PartylogDashboardView extends ItemView {
 			cls: isArchived ? "ll-entity-item is-archived" : "ll-entity-item",
 		});
 		row.createSpan({ text: entity.name, cls: "ll-entity-name" });
+
+		if (entity.quantity !== undefined) {
+			row.createSpan({
+				text: `×${entity.quantity}`,
+				cls: "lonelog-quantity-count",
+			});
+		}
+
 		if (entity.tags.length > 0) {
 			const tags = row.createDiv({ cls: "ll-room-statuses" });
 			entity.tags.forEach((tag) => tags.createSpan({ text: tag, cls: "ll-tag-badge" }));

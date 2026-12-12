@@ -210,7 +210,14 @@ export class ThreadBrowserView extends ItemView {
 			active
 				.sort((a, b) => a.name.localeCompare(b.name))
 				.forEach((npc) => {
-					this.renderEntityItem(list, npc.name, npc.tags, npc.mentions);
+					this.renderEntityItem(
+						list,
+						npc.name,
+						npc.tags,
+						npc.mentions,
+						false,
+						npc.quantity
+					);
 				});
 		} else {
 			section.createDiv({ text: t("views.no-active-npcs"), cls: "lonelog-empty-state" });
@@ -226,7 +233,14 @@ export class ThreadBrowserView extends ItemView {
 			archived
 				.sort((a, b) => a.name.localeCompare(b.name))
 				.forEach((npc) => {
-					this.renderEntityItem(archivedList, npc.name, npc.tags, npc.mentions, true);
+					this.renderEntityItem(
+						archivedList,
+						npc.name,
+						npc.tags,
+						npc.mentions,
+						true,
+						npc.quantity
+					);
 				});
 		}
 	}
@@ -391,7 +405,8 @@ export class ThreadBrowserView extends ItemView {
 		name: string,
 		tags: string[],
 		mentions: number[],
-		isArchived = false
+		isArchived = false,
+		quantity?: number
 	): void {
 		const item = container.createDiv({
 			cls: isArchived ? "lonelog-thread-item is-archived" : "lonelog-thread-item",
@@ -411,10 +426,12 @@ export class ThreadBrowserView extends ItemView {
 			}
 		});
 
-		nameRow.createSpan({
-			text: `×${mentions.length}`,
-			cls: "lonelog-mention-count",
-		});
+		if (quantity !== undefined) {
+			nameRow.createSpan({
+				text: `×${quantity}`,
+				cls: "lonelog-quantity-count",
+			});
+		}
 
 		if (tags.length > 0) {
 			const tagsEl = item.createDiv({

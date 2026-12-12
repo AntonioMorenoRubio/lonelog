@@ -383,7 +383,15 @@ export class DashboardView extends ItemView {
 		const item = container.createDiv({
 			cls: isArchived ? "ll-entity-card is-archived" : "ll-entity-card",
 		});
-		item.createDiv({ text: npc.name, cls: "ll-entity-name-bold" });
+		const nameRow = item.createDiv();
+		nameRow.createSpan({ text: npc.name, cls: "ll-entity-name-bold" });
+
+		if (npc.quantity !== undefined) {
+		    nameRow.createSpan({
+		        text: `×${npc.quantity}`,
+		        cls: "lonelog-quantity-count",
+		    });
+		}
 		const tags = item.createDiv({ cls: "ll-entity-tags" });
 		npc.tags.forEach((tag) => tags.createSpan({ text: tag, cls: "ll-tag-badge" }));
 		item.addEventListener("click", () => this.jumpToLine(npc.lastMention));

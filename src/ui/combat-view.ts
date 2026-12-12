@@ -147,6 +147,13 @@ export class CombatTrackerView extends ItemView {
 				cls: "lonelog-combatant-name"
 			});
 
+			if (c.quantity !== undefined) {
+			  nameRow.createSpan({
+			    text: `×${c.quantity}`,
+			    cls: "lonelog-quantity-count",
+			  });
+			}
+
 			nameBtn.onClickEvent(() => {
 				void this.jumpToLine(file, c.line);
 			});

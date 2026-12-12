@@ -285,7 +285,7 @@ If your plugin does not need CSS, delete this file.
 	color: var(--text-accent);
 }
 
-.lonelog-mention-count {
+.lonelog-quantity-count {
 	font-size: 11px;
 	color: var(--text-muted);
 	background: var(--background-modifier-border);
