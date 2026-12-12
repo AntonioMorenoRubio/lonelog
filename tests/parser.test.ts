@@ -148,6 +148,175 @@ describe('NotationParser', () => {
 		]);
 	});
 
+	test('old>new replaces a persistent value', () => {
+		const content = `
+			[N:Jonah|friendly|injured]
+			[N:Jonah|friendly>hostile]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.npcs.get('Jonah')?.tags).toEqual([
+			'hostile',
+			'injured',
+		]);
+	});
+
+	test('old>new adds the new value if the old one is absent', () => {
+		const content = `
+			[N:Jonah|missing>captured]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.npcs.get('Jonah')?.tags).toEqual([
+			'captured',
+		]);
+	});
+
+	test('replaces, adds and removes values inside categories', () => {
+		const content = `
+			[N:Guard|status:alert, wounded|trait:brave]
+			[N:Guard|status:unconscious]
+			[N:Guard|status:+captured]
+			[N:Guard|status:-unconscious]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.npcs.get('Guard')?.tags).toEqual([
+			'status:captured',
+			'trait:brave',
+		]);
+	});
+
+	test('updates a stat inside a category while preserving other stats', () => {
+		const content = `
+			[PC:Jonah|stat: HP 8, Stress 2]
+			[PC:Jonah|HP+3]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get('Jonah')?.tags).toEqual([
+			'stat: HP 11, Stress 2',
+		]);
+	});
+
+	test('updates a stat inside a category even when the delta is categorized', () => {
+		const content = `
+			[PC:Jonah|HP 8]
+			[PC:Jonah|stat: HP+3]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get('Jonah')?.tags).toEqual([
+			'HP 11',
+		]);
+	});
+
+	test('creates missing stats from zero and supports negative values', () => {
+		const content = `
+			[PC:Jonah|HP+3|Stress-2]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get('Jonah')?.tags).toEqual([
+			'HP 3',
+			'Stress -2',
+		]);
+	});
+
+	test('updates the last occurrence of a duplicated stat without creating another', () => {
+		const content = `
+			[PC:Jonah|stat: HP 8, Stress 2|HP 10]
+			[PC:Jonah|HP+3]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get('Jonah')?.tags).toEqual([
+			'stat: HP 8, Stress 2',
+			'HP 13',
+		]);
+	});
+
+	test("updates multiple stats inside a category", () => {
+		const content = `
+			[PC:Jonah|stat: HP 8, Stress 2]
+			[PC:Jonah|stat: HP+3, Stress-1]
+		`;
+
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get("Jonah")?.tags).toEqual([
+			"stat: HP 11, Stress 1",
+		]);
+	});
+
+	test("replaces a category while preserving other categories", () => {
+		const content = `
+			[N:Guard|status: alert, armed|trait: brave]
+			[N:Guard|status: unconscious|role: watchful]
+		`;
+
+		const result = NotationParser.parse(content);
+
+		expect(result.npcs.get("Guard")?.tags).toEqual([
+			"status: unconscious",
+		    "trait: brave",
+		    "role: watchful",
+		]);
+	});
+
+	test("replaces the entire category when a new category value is declared", () => {
+		const content = `
+			[PC:Jonah|stat: HP 8]
+			[PC:Jonah|stat: Stress 2]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get("Jonah")?.tags).toEqual([
+			"stat: Stress 2",
+		]);
+	});
+
+	test("replaces a category when creating a missing stat through a categorized delta", () => {
+		const content = `
+			[PC:Jonah|stat: HP 8]
+			[PC:Jonah|stat: Stress+2]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get("Jonah")?.tags).toEqual([
+			"stat: Stress 2",
+		]);
+	});
+
+	test("preserves other stats when applying multiple categorized deltas", () => {
+	    const content = `
+			[PC:Jonah|stat: HP 8]
+			[PC:Jonah|stat: HP+3, Stress-1]
+		`;
+
+	    const result = NotationParser.parse(content);
+
+	    expect(result.pcs.get("Jonah")?.tags).toEqual([
+	        "stat: HP 11, Stress -1"
+	    ]);
+	});
+
+	test('supports multiline persistent entity tags', () => {
+		const content = `
+			[PC:Jonah
+			| trait: friendly, curious
+			| stat: HP 8, Stress 2
+			]
+			[PC:Jonah|HP+3]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get('Jonah')?.tags).toEqual([
+			'trait: friendly, curious',
+			'stat: HP 11, Stress 2',
+		]);
+	});
+
 	test('parses location tags correctly', () => {
 		const content = '[L:Lighthouse|ruined]';
 		const result = NotationParser.parse(content);
@@ -163,6 +332,16 @@ describe('NotationParser', () => {
 		`;
 		const result = NotationParser.parse(content);
 		expect(result.threads.get('Find Sister')?.state).toBe('Closed');
+	});
+
+	test("threads supports state transition with old>new notation", () => {
+		const content = `
+			[Thread:Escape|Open]
+			[Thread:Escape|Open>Closed]
+		`;
+
+	    const result = NotationParser.parse(content);
+	    expect(result.threads.get("Escape")?.state).toBe("Closed");
 	});
 
 	test('parses progress elements (clocks, tracks, timers)', () => {

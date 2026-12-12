@@ -656,7 +656,9 @@ export class NotationParser {
 		while ((match = threadRegex.exec(content)) !== null) {
 			if (!match[1]) continue;
 			const name = match[1].trim();
-			const state = match[3]?.trim() || "Open";
+			const rawState = match[3]?.trim() || "Open";
+			const transition = rawState.match(/^(.*?)(?:->|→|>)(.*)$/);
+			const state = transition?.[2]?.trim() || rawState;
 
 			const lineNum = this.getLineNumber(content, match.index);
 
@@ -1583,16 +1585,307 @@ export class NotationParser {
 			const existing = entity.get(name)!;
 			existing.mentions.push(lineNum);
 			existing.lastMention = lineNum;
-			existing.tags = this.mergeEntityTags(existing.tags, tags);
+			existing.tags = this.mergePersistentEntityTags(existing.tags, tags);
 		} else {
 			// Create new entry
 			entity.set(name, {
 				name,
-				tags,
+				tags: this.mergePersistentEntityTags([], tags),
 				mentions: [lineNum],
 				firstMention: lineNum,
 				lastMention: lineNum,
 			});
+		}
+	}
+
+	private static mergePersistentEntityTags(
+		existingTags: string[],
+		incomingTags: string[]
+	): string[] {
+		const merged = [...existingTags];
+
+		for (const rawTag of incomingTags) {
+			const tag = rawTag.trim().replace(/(?:->|→|>)/g, "->");
+			if (!tag) continue;
+
+			const colonIndex = tag.indexOf(":");
+
+			// Category operations
+			if (colonIndex > 0) {
+				const category = tag.slice(0, colonIndex).trim();
+				const value = tag.slice(colonIndex + 1).trim();
+				const categoryKey = category.toLowerCase();
+
+				const categorySpacing =
+					tag.slice(colonIndex + 1).match(/^\s*/)?.[0] ?? "";
+
+				const categoryValues = value.split(",").map(v => v.trim());
+				const statDeltas = categoryValues
+					.map(v => ({
+						value: v,
+						match: v.match(/^(.+?)([+-])(\d+(?:\.\d+)?)$/),
+					}))
+					.filter(item => item.match);
+
+				for (const item of statDeltas) {
+					const match = item.match!;
+					const statName = match[1]?.trim();
+					if (!statName) continue;
+					const amount = Number(match[3]);
+					const delta = match[2] === "+" ? amount : -amount;
+
+					this.applyPersistentStatDelta(
+						merged,
+						statName,
+						delta,
+						{
+							name: category,
+							spacing: categorySpacing,
+							preserveCategory: statDeltas.length > 1
+						}
+					);
+				}
+
+				if (statDeltas.length === categoryValues.length && statDeltas.length > 0) {
+					continue;
+				}
+
+				const categoryIndices = merged.reduce<number[]>((indices, existingTag, index) => {
+					const existingColon = existingTag.indexOf(":");
+
+					if (
+						existingColon > 0 &&
+						existingTag.slice(0, existingColon).trim().toLowerCase() === categoryKey
+					) {
+						indices.push(index);
+					}
+
+					return indices;
+				}, []);
+
+				const categoryIndex = categoryIndices[0] ?? -1;
+
+				const values = categoryIndices.flatMap(index => {
+					const existingTag = merged[index];
+					if (existingTag === undefined) return [];
+
+					return existingTag
+						.slice(existingTag.indexOf(":") + 1)
+						.split(",")
+						.map(v => v.trim())
+						.filter(Boolean);
+				});
+
+				if (value.startsWith("+")) {
+					const valueToAdd = value.slice(1).trim();
+					if (valueToAdd && !values.includes(valueToAdd)) {
+						values.push(valueToAdd);
+					}
+				} else if (value.startsWith("-")) {
+					const valueToRemove = value.slice(1).trim();
+					const index = values.indexOf(valueToRemove);
+					if (index >= 0) values.splice(index, 1);
+				} else if (value.includes("->")) {
+					const arrowIndex = value.indexOf("->");
+					const fromValue = value.slice(0, arrowIndex).trim();
+					const toValue = value.slice(arrowIndex + 2).trim();
+
+					const index = values.indexOf(fromValue);
+					if (index >= 0) {
+						if (values.includes(toValue)) {
+							values.splice(index, 1);
+						} else {
+							values[index] = toValue;
+						}
+					} else if (toValue && !values.includes(toValue)) {
+						values.push(toValue);
+					}
+				} else {
+					values.length = 0;
+					values.push(
+						...value.split(",").map(v => v.trim()).filter(Boolean)
+					);
+				}
+
+				if (categoryIndices.length > 0) {
+					// Consolidate duplicate declarations of the same category.
+					for (let i = categoryIndices.length - 1; i > 0; i--) {
+						const duplicateIndex = categoryIndices[i];
+						if (duplicateIndex !== undefined) {
+							merged.splice(duplicateIndex, 1);
+						}
+					}
+
+					const existingTag = merged[categoryIndex];
+
+					if (existingTag !== undefined) {
+						if (values.length > 0) {
+							const existingColon = existingTag.indexOf(":");
+							const spacing =
+								existingTag.slice(existingColon + 1).match(/^\s*/)?.[0] ?? "";
+
+							merged[categoryIndex] = `${category}:${spacing}${values.join(", ")}`;
+						} else {
+							merged.splice(categoryIndex, 1);
+						}
+					}
+				} else if (values.length > 0) {
+					merged.push(`${category}:${categorySpacing}${values.join(", ")}`);
+				}
+
+				continue;
+			}
+
+			const statDelta = tag.match(/^(.+?)([+-])(\d+(?:\.\d+)?)$/);
+
+			if (statDelta) {
+				const statName = statDelta[1]?.trim();
+				const operator = statDelta[2];
+				const amountValue = statDelta[3];
+
+				if (!statName || !operator || amountValue === undefined) continue;
+
+				const amount = Number(amountValue);
+				const delta = operator === "+" ? amount : -amount;
+
+				this.applyPersistentStatDelta(merged, statName, delta);
+				continue;
+			}
+
+			// Plain value replacement
+			const arrowIndex = tag.indexOf("->");
+			if (arrowIndex >= 0) {
+				const fromTag = tag.slice(0, arrowIndex).trim();
+				const toTag = tag.slice(arrowIndex + 2).trim();
+				if (!toTag) continue;
+
+				const index = merged.indexOf(fromTag);
+				if (index >= 0) {
+					if (merged.includes(toTag)) {
+						merged.splice(index, 1);
+					} else {
+						merged[index] = toTag;
+					}
+				} else if (!merged.includes(toTag)) {
+					merged.push(toTag);
+				}
+				continue;
+			}
+
+			// Legacy plain additions and removals
+			if (tag.startsWith("+")) {
+				const valueToAdd = tag.slice(1).trim();
+				if (valueToAdd) this.upsertEntityTag(merged, valueToAdd);
+				continue;
+			}
+
+			if (tag.startsWith("-")) {
+				const valueToRemove = tag.slice(1).trim();
+				const index = merged.findIndex(
+					existingTag =>
+						existingTag === valueToRemove ||
+						this.getEntityTagKey(existingTag) === this.getEntityTagKey(valueToRemove)
+				);
+				if (index >= 0) merged.splice(index, 1);
+				continue;
+			}
+
+			this.upsertEntityTag(merged, tag);
+		}
+
+		return merged;
+	}
+
+	private static applyPersistentStatDelta(
+		merged: string[],
+		statName: string,
+		delta: number,
+		fallbackCategory?: { name: string; spacing: string; preserveCategory?: boolean; }
+	): void {
+		const statKey = statName.trim().toLowerCase();
+
+		// Search backwards: the last occurrence takes precedence.
+		for (let i = merged.length - 1; i >= 0; i--) {
+			const tag = merged[i];
+			if (tag === undefined) continue;
+
+			const colonIndex = tag.indexOf(":");
+
+			if (colonIndex > 0) {
+				const prefix = tag.slice(0, colonIndex + 1);
+				const rawValues = tag.slice(colonIndex + 1);
+				const spacing = rawValues.match(/^\s*/)?.[0] ?? "";
+				const values = rawValues.split(",").map(v => v.trim());
+
+				for (let j = values.length - 1; j >= 0; j--) {
+					const value = values[j];
+					if (value === undefined) continue;
+
+					const match = value.match(/^(.+?)\s+(-?\d+(?:\.\d+)?)$/);
+
+					if (!match) continue;
+
+					const matchedName = match[1];
+					const matchedValue = match[2];
+
+					if (
+					    matchedName !== undefined &&
+					    matchedValue !== undefined &&
+					    matchedName.trim().toLowerCase() === statKey
+					) {
+					    const nextValue = Number(matchedValue) + delta;
+					    values[j] = `${matchedName.trim()} ${nextValue}`;
+					    merged[i] = `${prefix}${spacing}${values.join(", ")}`;
+					    return;
+					}
+				}
+			} else {
+				const match = tag.match(/^(.+?)\s+(-?\d+(?:\.\d+)?)$/);
+				if (!match) continue;
+
+				const matchedName = match[1];
+				const matchedValue = match[2];
+
+				if (
+					matchedName !== undefined &&
+					matchedValue !== undefined &&
+					matchedName.trim().toLowerCase() === statKey
+				) {
+					const nextValue = Number(matchedValue) + delta;
+					merged[i] = `${matchedName.trim()} ${nextValue}`;
+					return;
+				}
+			}
+		}
+
+		// No previous occurrence: start from zero.
+		const newValue = `${statName.trim()} ${delta}`;
+
+		if (fallbackCategory) {
+			const categoryKey = fallbackCategory.name.toLowerCase();
+
+			const categoryIndex = merged.findIndex(tag => {
+                const colonIndex = tag.indexOf(":");
+
+				return colonIndex > 0 &&
+				tag.slice(0, colonIndex).trim().toLowerCase() === categoryKey;
+			});
+
+			if (categoryIndex >= 0) {
+				if (fallbackCategory.preserveCategory) {
+					const existingTag = merged[categoryIndex];
+					merged[categoryIndex] = `${existingTag}, ${newValue}`;
+				} else {
+					merged[categoryIndex] =
+					`${fallbackCategory.name}:${fallbackCategory.spacing}${newValue}`;
+				}
+			} else {
+				merged.push(
+					`${fallbackCategory.name}:${fallbackCategory.spacing}${newValue}`
+				);
+			}
+		} else {
+			merged.push(newValue);
 		}
 	}
 
