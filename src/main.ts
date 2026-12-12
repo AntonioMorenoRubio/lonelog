@@ -293,10 +293,18 @@ export default class LonelogPlugin extends Plugin {
 		});
 
 		this.addCommand({
-			id: "insert-event-clock",
-			name: t("commands.insert-event-clock"),
+			id: "insert-event",
+			name: t("commands.insert-event"),
 			editorCallback: (editor) => {
-				NotationCommands.insertEventClock(this.app, editor, this.settings);
+				NotationCommands.insertEvent(editor, this.settings);
+			},
+		});
+
+		this.addCommand({
+			id: "insert-clock",
+			name: t("commands.insert-clock"),
+			editorCallback: (editor) => {
+				NotationCommands.insertClock(editor, this.settings);
 			},
 		});
 

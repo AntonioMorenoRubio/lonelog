@@ -113,7 +113,7 @@ export class ProgressTrackerView extends ItemView {
 
 		// Render each type
 		if (clocks.length > 0) {
-			this.renderSection(container, "Event clocks", clocks);
+			this.renderSection(container, "Clocks", clocks);
 		}
 		if (tracks.length > 0) {
 			this.renderSection(container, "Tracks", tracks);

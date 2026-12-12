@@ -92,40 +92,51 @@ export class NotationCommands {
 		}
 	}
 
-	static insertEventClock(app: App, editor: Editor, settings: LonelogSettings): void {
-		// Scan the live editor content for the last [E:Name y/X] tag
+	static insertEvent(editor: Editor, settings: LonelogSettings): void {
+		const text = "[E:Name]";
+		const cursor = editor.getCursor();
+		editor.replaceSelection(text);
+
+		if (settings.smartCursorPositioning) {
+			editor.setSelection(
+				{ line: cursor.line, ch: cursor.ch + 3 },
+				{ line: cursor.line, ch: cursor.ch + 7 }
+			);
+		}
+	}
+
+	static insertClock(editor: Editor, settings: LonelogSettings): void {
+		// Scan the live editor content for the last [Clock:Name X/Y] tag
 		const content = editor.getValue();
-		const eventRegex = /\[E:([^\]]+?)\s+(\d+)\/(\d+)\]/g;
+		const clockRegex = /\[Clock:([^\]]+?)\s+(\d+)\/(\d+)\]/g;
 		let lastMatch: RegExpMatchArray | null = null;
 		let match: RegExpMatchArray | null;
 
-		while ((match = eventRegex.exec(content)) !== null) {
+		while ((match = clockRegex.exec(content)) !== null) {
 			lastMatch = match;
 		}
 
 		if (lastMatch && lastMatch[1] && lastMatch[2] && lastMatch[3]) {
-			const eventName = lastMatch[1];
+			const clockName = lastMatch[1];
 			const currentValue = parseInt(lastMatch[2]);
 			const maxValue = parseInt(lastMatch[3]);
 
 			if (currentValue < maxValue) {
-				// Still in progress — increment silently
-				editor.replaceSelection(`[E:${eventName} ${currentValue + 1}/${maxValue}]`);
+				editor.replaceSelection(`[Clock:${clockName} ${currentValue + 1}/${maxValue}]`);
 				return;
 			}
-			// Clock is complete — fall through to insert fresh template below
 		}
-		{
-			// No existing event — insert template and select "Name" for easy replacement
-			const text = "[E:Name 0/6]";
-			const cursor = editor.getCursor();
-			editor.replaceSelection(text);
-			if (settings.smartCursorPositioning) {
-				editor.setSelection(
-					{ line: cursor.line, ch: cursor.ch + 3 },
-					{ line: cursor.line, ch: cursor.ch + 7 }
-				);
-			}
+
+		// No existing incomplete clock — insert a fresh template
+		const text = "[Clock:Name 0/6]";
+		const cursor = editor.getCursor();
+		editor.replaceSelection(text);
+
+		if (settings.smartCursorPositioning) {
+			editor.setSelection(
+				{ line: cursor.line, ch: cursor.ch + 7 },
+				{ line: cursor.line, ch: cursor.ch + 11 }
+			);
 		}
 	}
 
