@@ -7,7 +7,7 @@ import {
 	PartylogParser,
 	PartylogTimelineEntry,
 } from "../utils/partylog-parser";
-import { ParsedEntity, ParsedSession, ParsedThread, partitionArchivedEntities } from "../utils/parser";
+import { ParsedEntity, ParsedSession, ParsedThread, ParsedEventDeclaration, partitionArchivedEntities } from "../utils/parser";
 
 export const PARTYLOG_DASHBOARD_VIEW_TYPE = "lonelog-partylog-dashboard";
 
@@ -314,6 +314,7 @@ export class PartylogDashboardView extends ItemView {
 		);
 		this.renderEntityMapSection(left, t("views.locations"), parsed.locations);
 		this.renderThreadMapSection(left, t("views.threads"), parsed.threads);
+		this.renderEventMapSection(left, parsed.events);
 		this.renderPartyResourcesSection(right, parsed);
 		this.renderFactionsSection(right, parsed);
 		this.renderObjectivesSection(right, t("views.partylog-goals"), parsed.goals);
@@ -549,6 +550,90 @@ export class PartylogDashboardView extends ItemView {
 				row.createSpan({ text: thread.name, cls: "ll-entity-name" });
 				row.createSpan({ text: thread.state, cls: "ll-thread-state" });
 			});
+	}
+
+	private renderEventMapSection(
+	    container: HTMLElement,
+	    events: ParsedEventDeclaration[]
+	): void {
+	    const section = container.createDiv({
+	        cls: "ll-dashboard-section",
+	    });
+
+	    section.createEl("h2", {
+	        text: t("views.events-header"),
+	    });
+
+	    if (events.length === 0) {
+	        section.createDiv({
+	            text: t("views.no-story"),
+	            cls: "ll-empty-hint",
+	        });
+	        return;
+	    }
+
+	    events.forEach((event) => {
+	        const row = section.createDiv({
+	            cls: "ll-entity-item",
+	        });
+
+	        const nameBtn = row.createEl("button", {
+	            text: event.name,
+	            cls: "lonelog-thread-item-name",
+	        });
+
+	        nameBtn.addEventListener("click", () => {
+	            this.jumpToLine(event.line);
+	        });
+
+	        const mentionsNav = row.createDiv({
+	            cls: "lonelog-mentions-nav",
+	        });
+
+	        // Declaration
+	        const declarationMarker = mentionsNav.createDiv({
+	            cls: "lonelog-event-marker",
+	        });
+
+	        const declarationBtn = declarationMarker.createEl("button", {
+	            text: "1",
+	            cls: "lonelog-mention-btn",
+	        });
+
+	        declarationBtn.addEventListener("click", () => {
+	            this.jumpToLine(event.line);
+	        });
+
+	        if (event.sceneNumber) {
+	            declarationMarker.createSpan({
+	                text: event.sceneNumber,
+	                cls: "lonelog-event-scene-badge",
+	            });
+	        }
+
+	        // References
+	        event.references.forEach((reference, index) => {
+	            const referenceMarker = mentionsNav.createDiv({
+	                cls: "lonelog-event-marker",
+	            });
+
+	            const referenceBtn = referenceMarker.createEl("button", {
+	                text: `${index + 2}`,
+	                cls: "lonelog-mention-btn",
+	            });
+
+	            referenceBtn.addEventListener("click", () => {
+	                this.jumpToLine(reference.line);
+	            });
+
+	            if (reference.sceneNumber) {
+	                referenceMarker.createSpan({
+	                    text: reference.sceneNumber,
+	                    cls: "lonelog-event-scene-badge",
+	                });
+	            }
+	        });
+	    });
 	}
 
 	private renderPartyResourcesSection(container: HTMLElement, parsed: PartylogParsedDocument): void {

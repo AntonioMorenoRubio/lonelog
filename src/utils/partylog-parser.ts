@@ -2,6 +2,7 @@ import {
 	NotationParser,
 	ParsedCombatEncounter,
 	ParsedEntity,
+	ParsedEventDeclaration,
 	ParsedItem,
 	ParsedProgress,
 	ParsedRoom,
@@ -186,6 +187,7 @@ export interface PartylogParsedDocument {
 	npcs: Map<string, ParsedEntity>;
 	locations: Map<string, ParsedEntity>;
 	threads: Map<string, ParsedThread>;
+	events: ParsedEventDeclaration[];
 	rooms: Map<string, ParsedRoom>;
 	inventory: Map<string, ParsedItem>;
 	wealth: Map<string, string>;
@@ -255,6 +257,7 @@ export class PartylogParser {
 			npcs: base.npcs,
 			locations: base.locations,
 			threads: base.threads,
+			events: base.events,
 			rooms: base.rooms,
 			inventory: base.inventory,
 			wealth: base.wealth,
