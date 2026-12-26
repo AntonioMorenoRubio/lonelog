@@ -207,6 +207,48 @@ describe('NotationParser', () => {
 		expect(clock?.max).toBe(6);
 	});
 
+	test('ignores track declarations without maximum', () => {
+		const content = `
+			[Track:Escape 3]
+			[Track:Investigation 2/8]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.progress.filter(p => p.type === 'track')).toEqual([
+			expect.objectContaining({
+				name: 'Investigation',
+				current: 2,
+				max: 8,
+			}),
+		]);
+	});
+
+	test('restating a track overwrites its state instead of creating another element', () => {
+		const content = `
+			[Track:Escape 3/8]
+			[Track:Escape 4/8]
+			[Track:Escape+1]
+		`;
+		const result = NotationParser.parse(content);
+		const tracks = result.progress.filter(p => p.type === 'track');
+
+		expect(tracks).toHaveLength(1);
+		expect(tracks[0]).toEqual(expect.objectContaining({
+			name: 'Escape',
+			current: 5,
+			max: 8,
+		}));
+
+		const changedMax = NotationParser.parse('[Track:Escape 3/8]\n[Track:Escape 2/10]');
+		const changedTracks = changedMax.progress.filter(p => p.type === 'track');
+		expect(changedTracks).toHaveLength(1);
+		expect(changedTracks[0]).toEqual(expect.objectContaining({
+			name: 'Escape',
+			current: 2,
+			max: 10,
+		}));
+	});
+
 	test('parses fractional track progress values', () => {
 		const content = `
 			[Track:Find Uncle 1.5/10]
@@ -300,7 +342,7 @@ describe('NotationParser', () => {
 			[Clock:Suspicion 2/6]
 			[Clock:Suspicion 4/6]
 			[Track:Escape 1/8]
-			[Track:Escape 3]
+			[Track:Escape 3/8]
 		`;
 		const result = NotationParser.parse(content);
 

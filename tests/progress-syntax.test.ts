@@ -65,6 +65,20 @@ describe('progress syntax', () => {
 		});
 	});
 
+	test('rejects track declarations without maximum while keeping deltas', () => {
+		expect(parseProgressTag('[Track:Escape 3]')).toBeNull();
+		expect(parseProgressTag('[Track:Escape 3/8]')).toEqual({
+			type: 'track',
+			name: 'Escape',
+			operation: { kind: 'set', current: 3, max: 8 },
+		});
+		expect(parseProgressTag('[Track:Escape+2]')).toEqual({
+			type: 'track',
+			name: 'Escape',
+			operation: { kind: 'delta', amount: 2 },
+		});
+	});
+
 	test('does not treat bare events as progress or references as updates', () => {
 		expect(parseProgressTag('[E:Bridge Collapse]')).toBeNull();
 		expect(parseProgressTag('[#Clock:Alert]')).toBeNull();

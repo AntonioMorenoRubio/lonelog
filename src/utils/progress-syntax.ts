@@ -100,7 +100,7 @@ function parseTrack(body: string): ParsedProgressTag | null {
 	if (inline) {
 		const left = parseTrackDeclaration(inline.left);
 		if (!left) return null;
-		const right = parseTrackDeclaration(`Temporary ${inline.right}`);
+		const right = parseTrackDeclaration(`Temporary ${inline.right}`, false);
 		if (!right) return null;
 		return {
 			type: "track",
@@ -139,11 +139,13 @@ function parseTrack(body: string): ParsedProgressTag | null {
 }
 
 function parseTrackDeclaration(
-	body: string
+	body: string,
+	requireMax = true
 ): { name: string; current: number; max?: number } | null {
 	const match =
 		/^(.+?)\s+(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?$/.exec(body);
 	if (!match?.[1] || match[2] === undefined) return null;
+	if (requireMax && match[3] === undefined) return null;
 
 	return {
 		name: match[1].trim(),
