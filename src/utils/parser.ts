@@ -8,6 +8,7 @@ import {
 	applyThreadOperations,
 	parseTagForReading,
 } from "./tag-syntax";
+import { parseProgressTag } from "./progress-syntax";
 
 
 /**
@@ -679,78 +680,45 @@ export class NotationParser {
 	 * Parse progress elements: clocks, tracks, timers
 	 */
 	private static parseProgress(content: string): ParsedProgress[] {
-		const progress: ParsedProgress[] = [];
+		const progress = new Map<string, ParsedProgress>();
+		const progressRegex = /\[(#?)(?:E|Clock|Track|Timer):([^\]]+)\]/g;
+		let match: RegExpExecArray | null;
 
-		// Event Clocks: [E:Name X/Y] or [Clock:Name X/Y]
-		// Supports inline update: [Clock:Name X/Y ->newX/newY]
-		const clockRegex = /\[(?:E|Clock):([^\]]+?)\s+(\d+)\/(\d+)(?:\s*->\s*(\d+)\/(\d+))?\]/g;
-		let match;
-		while ((match = clockRegex.exec(content)) !== null) {
-			if (!match[1] || !match[2] || !match[3]) continue;
-			const name = match[1].trim();
-			// If inline update present, use the updated values
-			const current = match[4] !== undefined ? parseInt(match[4]) : parseInt(match[2]);
-			const max = match[5] !== undefined ? parseInt(match[5]) : parseInt(match[3]);
+		while ((match = progressRegex.exec(content)) !== null) {
+			const parsed = parseProgressTag(match[0]);
+			if (!parsed) continue;
+
+			const key = `${parsed.type}:${parsed.name}`;
+			const previous = progress.get(key);
 			const line = this.getLineNumber(content, match.index);
 
-			progress.push({
-				type: "clock",
-				name,
-				current,
+			if (parsed.operation.kind === "delta") {
+				if (!previous) continue;
+
+				let current = previous.current + parsed.operation.amount;
+				if (parsed.type === "timer") current = Math.max(0, current);
+
+				progress.set(key, {
+					...previous,
+					current,
+					line,
+				});
+				continue;
+			}
+
+			const max = parsed.operation.max
+				?? (parsed.type === "track" ? previous?.max : undefined);
+
+			progress.set(key, {
+				type: parsed.type,
+				name: parsed.name,
+				current: parsed.operation.current,
 				max,
 				line,
 			});
 		}
 
-		// Tracks: [Track:Name X/Y] or [Track:Name X]  (max is optional)
-		// Supports inline update: [Track:Name X/Y ->newX/newY]
-		// Supports fractional values: [Track:Name 1.5/10] or [Track:Name 0.25/10 ->0.5/10]
-		const trackRegex = /\[Track:([^\]]+?)\s+(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?(?:\s*->\s*(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?)?\]/g;
-		while ((match = trackRegex.exec(content)) !== null) {
-			if (!match[1] || !match[2]) continue;
-			const name = match[1].trim();
-			// Inline update: groups 4/5 override groups 2/3
-			const current = match[4] !== undefined ? parseFloat(match[4]) : parseFloat(match[2]);
-			const max = match[5] !== undefined ? parseFloat(match[5])
-				: match[3] !== undefined ? parseFloat(match[3])
-					: undefined;
-			const line = this.getLineNumber(content, match.index);
-
-			progress.push({
-				type: "track",
-				name,
-				current,
-				max,
-				line,
-			});
-		}
-
-		// Timers: [Timer:Name X]
-		// Supports inline update: [Timer:Name X ->newX]
-		const timerRegex = /\[Timer:([^\]]+?)\s+(\d+)(?:\s*->\s*(\d+))?\]/g;
-		while ((match = timerRegex.exec(content)) !== null) {
-			if (!match[1] || !match[2]) continue;
-			const name = match[1].trim();
-			const current = match[3] !== undefined ? parseInt(match[3]) : parseInt(match[2]);
-			const line = this.getLineNumber(content, match.index);
-
-			progress.push({
-				type: "timer",
-				name,
-				current,
-				line,
-			});
-		}
-
-		// Deduplicate: keep only the LAST occurrence of each type+name combo.
-		// When the same tracker appears multiple times across scenes/sessions,
-		// the panel shows only the most recent value.
-		const seen = new Map<string, ParsedProgress>();
-		for (const item of progress) {
-			seen.set(`${item.type}:${item.name}`, item);
-		}
-
-		return Array.from(seen.values());
+		return Array.from(progress.values());
 	}
 
 	/**

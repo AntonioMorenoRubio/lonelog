@@ -251,6 +251,69 @@ describe('NotationParser', () => {
 		expect(dawn?.current).toBe(3);
 	});
 
+	test('applies clock, track and timer deltas to previous declarations', () => {
+		const content = `
+			[Clock:Ritual 1/6]
+			[Clock:Ritual+2]
+			[Clock:Ritual+5]
+			[Track:Escape 1.5/8]
+			[Track:Escape+0.5]
+			[Timer:Dawn 2]
+			[Timer:Dawn-5]
+		`;
+		const result = NotationParser.parse(content);
+
+		const clock = result.progress.find(p => p.name === 'Ritual');
+		expect(clock?.current).toBe(8);
+		expect(clock?.max).toBe(6);
+
+		const track = result.progress.find(p => p.name === 'Escape');
+		expect(track?.current).toBe(2);
+		expect(track?.max).toBe(8);
+
+		const timer = result.progress.find(p => p.name === 'Dawn');
+		expect(timer?.current).toBe(0);
+	});
+
+	test('ignores progress deltas without a previous declaration', () => {
+		const content = '[Clock:Missing+1]';
+		const result = NotationParser.parse(content);
+
+		expect(result.progress).toEqual([]);
+	});
+
+	test('restating a progress element updates it and preserves track capacity', () => {
+		const content = `
+			[Clock:Suspicion 2/6]
+			[Clock:Suspicion 4/6]
+			[Track:Escape 1/8]
+			[Track:Escape 3]
+		`;
+		const result = NotationParser.parse(content);
+
+		const clock = result.progress.find(p => p.name === 'Suspicion');
+		expect(clock?.current).toBe(4);
+		expect(clock?.max).toBe(6);
+
+		const track = result.progress.find(p => p.name === 'Escape');
+		expect(track?.current).toBe(3);
+		expect(track?.max).toBe(8);
+	});
+
+	test('ignores progress references and bare events', () => {
+		const content = `
+			[Clock:Alert 1/6]
+			[#Clock:Alert]
+			[#Clock:Unknown 3/6]
+			[E:Bridge Collapse]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.progress).toHaveLength(1);
+		expect(result.progress[0]?.name).toBe('Alert');
+		expect(result.progress[0]?.current).toBe(1);
+	});
+
 	test('[Inv:Torch|3→2] with unicode arrow updates quantity', () => {
 		const content = '[Inv:Torch|3→2]';
 		const result = NotationParser.parse(content);
