@@ -76,6 +76,30 @@ PC(Kael): "Push harder."
 		expect(parsed.sessions).toHaveLength(1);
 	});
 
+	test("exposes event declarations and references from the shared parser", () => {
+		const content = `
+## Session 1
+### S1 *Harbor*
+
+\`\`\`partylog
+[E:Fog Rolls In]
+[#E:Fog Rolls In]
+[E:Gate Opens]
+[#E:Fog Rolls In]
+[E:Alert 2/6]
+\`\`\`
+`;
+
+		const parsed = PartylogParser.parse(content);
+
+		expect(parsed.events).toHaveLength(2);
+		expect(parsed.events.map((event) => event.name)).toEqual(["Fog Rolls In", "Gate Opens"]);
+		expect(parsed.events[0]?.references).toHaveLength(2);
+		expect(parsed.events[0]?.sessionNumber).toBe(1);
+		expect(parsed.events[0]?.sceneNumber).toBe("S1");
+		expect(parsed.progress.find((progress) => progress.name === "Alert")?.type).toBe("clock");
+	});
+
 	test('ignores Partylog references without mutating stored state', () => {
 		const content = `
 \`\`\`partylog

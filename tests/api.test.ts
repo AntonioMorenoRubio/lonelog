@@ -131,6 +131,9 @@ describe("Lonelog public API", () => {
 		const result = api.parse.partylog.content("```partylog\n@(Kael) Sneak past the guard\n```");
 		expect(result.hasPartylogBlocks).toBe(true);
 		expect(result.timeline[0]?.type).toBe("action");
+		const eventResult = api.parse.partylog.content("```partylog\n[E:Lantern Falls]\n[#E:Lantern Falls]\n```");
+		expect(eventResult.events[0]?.name).toBe("Lantern Falls");
+		expect(eventResult.events[0]?.references).toHaveLength(1);
 		const json = api.json.partylog.content("```partylog\n@(Kael) Sneak past the guard\n```");
 		expect(json.timeline[0]?.type).toBe("action");
 	});
