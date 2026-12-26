@@ -32,6 +32,18 @@ export interface ParsedEntity {
 	archived?: boolean;
 }
 
+export interface ParsedEventDeclaration {
+	name: string;
+	line: number;
+	references: {
+		line: number;
+		sceneNumber?: string;
+	}[];
+	sessionNumber?: number;
+	sceneNumber?: string;
+	sceneContext?: string;
+}
+
 /**
  * Partition an entity map into active and archived arrays while preserving insertion order.
  */
@@ -377,6 +389,7 @@ export interface ParsedElements {
 	inventory: Map<string, ParsedItem>;
 	wealth: Map<string, string>; // Global/current wealth state
 	progress: ParsedProgress[];
+	events: ParsedEventDeclaration[];
 	sessions: ParsedSession[];
 	combat: ParsedCombatEncounter[];
 }
@@ -426,17 +439,18 @@ export class NotationParser {
 
 		const npcs = this.parseNPCs(content, options);
 		const locations = this.parseLocations(content);
+		const sessions = this.parseSessions(content, options);
+		const events = this.parseEvents(content, sessions);
 		const threads = this.parseThreads(content);
 		const pcs = this.parsePCs(content);
 		const rooms = this.parseRooms(content);
 		const progress = this.parseProgress(content);
-		const sessions = this.parseSessions(content, options);
 		const combat = this.parseCombatEncounters(content);
 		const inventory = this.parseInventory(content);
 		const wealth = this.parseWealth(content);
 
 		const result: ParsedElements = {
-			npcs, locations, threads, pcs, rooms, progress, sessions, combat, inventory, wealth
+			npcs, locations, events, threads, pcs, rooms, progress, sessions, combat, inventory, wealth
 		};
 
 		// Update cache
@@ -534,6 +548,88 @@ export class NotationParser {
 		}
 
 		return locations;
+	}
+
+	/**
+	 * Parse event declarations [E:Name] and resolve references [#E:Name].
+	 * Each declaration is independent. References resolve to the nearest
+	 * preceding declaration with the same name. Legacy event clocks
+	 * [E:Name X/Y] remain progress elements, not events.
+	 */
+	private static parseEvents(
+		content: string,
+		sessions: ParsedSession[]
+	): ParsedEventDeclaration[] {
+		const lines = content.split("\n");
+		const events: ParsedEventDeclaration[] = [];
+		const latestDeclarations = new Map<string, ParsedEventDeclaration>();
+		const eventRegex = /\[#?E:[^\]]+\]/g;
+
+		let sessionIndex = 0;
+		let sceneIndex = 0;
+		let currentSession: ParsedSession | undefined;
+		let currentScene: ParsedScene | undefined;
+
+		lines.forEach((line, lineIndex) => {
+			while (true) {
+				const nextSession = sessions[sessionIndex];
+				if (!nextSession || nextSession.line > lineIndex) break;
+				currentSession = nextSession;
+				currentScene = undefined;
+				sceneIndex = 0;
+				sessionIndex++;
+			}
+
+			if (currentSession) {
+				while (true) {
+					const nextScene = currentSession.scenes[sceneIndex];
+					if (!nextScene || nextScene.line > lineIndex) break;
+					currentScene = nextScene;
+					sceneIndex++;
+				}
+			}
+
+			let match: RegExpExecArray | null;
+			while ((match = eventRegex.exec(line)) !== null) {
+				const rawTag = match[0];
+				if (parseProgressTag(rawTag)) continue;
+
+				let expression;
+				try {
+					expression = parseTagForReading(rawTag);
+				} catch {
+					continue;
+				}
+
+				const name = expression.name;
+				if (!name) continue;
+
+				if (expression.reference) {
+					const declaration = latestDeclarations.get(name);
+					if (declaration) {
+						declaration.references.push({
+							line: lineIndex,
+							sceneNumber: currentScene?.number,
+						});
+					}
+					continue;
+				}
+
+				const declaration: ParsedEventDeclaration = {
+					name,
+					line: lineIndex,
+					references: [],
+					sessionNumber: currentSession?.number,
+					sceneNumber: currentScene?.number,
+					sceneContext: currentScene?.context,
+				};
+				events.push(declaration);
+				latestDeclarations.set(name, declaration);
+			}
+			eventRegex.lastIndex = 0;
+		});
+
+		return events;
 	}
 
 	/**

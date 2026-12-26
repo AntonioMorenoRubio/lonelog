@@ -314,6 +314,43 @@ describe('NotationParser', () => {
 		expect(result.progress[0]?.current).toBe(1);
 	});
 
+	test('parses event declarations and links references to the nearest prior declaration', () => {
+		const content = `
+## Session 1
+### S1 *Bridge*
+[E:Bridge Collapse]
+[E:Duke Assassinated]
+[#E:Bridge Collapse]
+[E:Bridge Collapse]
+[#E:Bridge Collapse]
+[#E:Unknown Event]
+`;
+		const result = NotationParser.parse(content);
+
+		expect(result.events).toHaveLength(3);
+		expect(result.events.map((event) => event.name)).toEqual([
+			'Bridge Collapse',
+			'Duke Assassinated',
+			'Bridge Collapse',
+		]);
+		expect(result.events[0]?.references).toHaveLength(1);
+		expect(result.events[1]?.references).toHaveLength(0);
+		expect(result.events[2]?.references).toHaveLength(1);
+		expect(result.events[0]?.sessionNumber).toBe(1);
+		expect(result.events[0]?.sceneNumber).toBe('S1');
+	});
+
+	test('keeps legacy E clocks as progress instead of events', () => {
+		const content = `
+			[E:Alert 2/6]
+			[E:Bridge Collapse]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.progress.find((item) => item.name === 'Alert')?.current).toBe(2);
+		expect(result.events.map((event) => event.name)).toEqual(['Bridge Collapse']);
+	});
+
 	test('[Inv:Torch|3→2] with unicode arrow updates quantity', () => {
 		const content = '[Inv:Torch|3→2]';
 		const result = NotationParser.parse(content);

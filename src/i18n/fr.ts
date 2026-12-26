@@ -296,6 +296,8 @@ export default {
 		"partylog-structured-state": "État structuré",
 		"partylog-interludes": "Interludes",
 		"progress-header": "Suivi de progression",
+		"events-header": "Événements",
+		"no-events": "Aucun événement enregistré",
 		"story-header": "Éléments narratifs",
 		"scene-nav-header": "Navigateur de scène",
 		"no-active-file": "Aucun fichier actif",
