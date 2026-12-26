@@ -69,6 +69,69 @@ describe('NotationParser', () => {
 		expect(result.threads.get('Find Sister')?.state).toBe('Closed');
 	});
 
+	test('ignores references when parsing entities and threads', () => {
+		const content = `
+			[N:Jonah|friendly]
+			[#N:Jonah|hostile]
+			[#N:Unknown|hostile]
+			[Thread:Escape|Open>Closed]
+			[#Thread:Escape]
+			[#Thread:Unknown|Closed]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.npcs.get('Jonah')?.tags).toEqual(['friendly']);
+		expect(result.npcs.has('Unknown')).toBe(false);
+		expect(result.threads.get('Escape')?.state).toBe('Closed');
+		expect(result.threads.has('Unknown')).toBe(false);
+	});
+
+	test('accumulates and removes values on entities', () => {
+		const content = `
+			[N:Jonah|friendly|injured]
+			[N:Jonah|captured|-injured]
+			[N:Jonah|friendly>hostile]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.npcs.get('Jonah')?.tags).toEqual(['hostile', 'captured']);
+	});
+
+	test('replaces categories without deleting unrelated tags', () => {
+		const content = `
+			[N:Guard|status:alert, wounded|trait:brave]
+			[N:Guard|status:unconscious]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.npcs.get('Guard')?.tags).toEqual([
+			'status:unconscious',
+			'trait:brave',
+		]);
+	});
+
+	test('adjusts numeric stats and keeps a single thread state without a default', () => {
+		const content = `
+			[PC:Alex|HP 8]
+			[PC:Alex|HP-2|Stress+1]
+			[Thread:No State Yet]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.pcs.get('Alex')?.tags).toEqual(['HP 6', 'Stress 1']);
+		expect(result.threads.get('No State Yet')?.state).toBe('');
+	});
+
+	test('treats thread legacy restatement as replacing its single state', () => {
+		const content = `
+			[Thread:Escape|Open]
+			[Thread:Escape|Closed]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.threads.get('Escape')?.state).toBe('Closed');
+	});
+
 	test('parses progress elements (clocks, tracks, timers)', () => {
 		const content = `
 			[E:Alert 2/6]

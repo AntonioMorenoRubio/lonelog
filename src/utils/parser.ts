@@ -3,6 +3,12 @@
  * Extracts structured data from Lonelog notation in markdown files
  */
 
+import {
+	applyTagOperations,
+	applyThreadOperations,
+	parseTagForReading,
+} from "./tag-syntax";
+
 
 /**
  * Optional parser behavior overrides driven by user settings.
@@ -539,21 +545,38 @@ export class NotationParser {
 		let match;
 		while ((match = threadRegex.exec(content)) !== null) {
 			if (!match[1]) continue;
-			const name = match[1].trim();
-			const state = match[3]?.trim() || "Open";
 
+			let expression;
+			try {
+				expression = parseTagForReading(match[0]);
+			} catch {
+				continue;
+			}
+
+			const name = expression.name;
 			const lineNum = this.getLineNumber(content, match.index);
+
+			if (expression.reference) {
+				const existing = threads.get(name);
+				if (existing) {
+					existing.mentions.push(lineNum);
+					existing.lastMention = lineNum;
+				}
+				continue;
+			}
 
 			if (threads.has(name)) {
 				const existing = threads.get(name)!;
 				existing.mentions.push(lineNum);
 				existing.lastMention = lineNum;
-				// Update state to most recent
-				existing.state = state;
+				existing.state = applyThreadOperations(
+					existing.state,
+					expression.operations
+				);
 			} else {
 				threads.set(name, {
 					name,
-					state,
+					state: applyThreadOperations("", expression.operations),
 					mentions: [lineNum],
 					firstMention: lineNum,
 					lastMention: lineNum,
@@ -1451,13 +1474,16 @@ export class NotationParser {
 
 	private static parseEntity(match: RegExpExecArray, content: string, entity: Map<string, ParsedEntity>) {
 		if (!match[1]) return;
-		const name = match[1].trim();
-		const tagsStr = match[3] || "";
-		const tags = tagsStr
-			.split("|")
-			.map((t: string) => t.trim())
-			.filter((t: string) => t);
 
+		let expression;
+		try {
+			expression = parseTagForReading(match[0]);
+		} catch {
+			return;
+		}
+		if (expression.reference) return;
+
+		const name = expression.name;
 
 		// Find line number
 		const lineNum = this.getLineNumber(content, match.index);
@@ -1467,12 +1493,15 @@ export class NotationParser {
 			const existing = entity.get(name)!;
 			existing.mentions.push(lineNum);
 			existing.lastMention = lineNum;
-			existing.tags = this.mergeEntityTags(existing.tags, tags);
+			existing.tags = applyTagOperations(
+				existing.tags,
+				expression.operations
+			);
 		} else {
 			// Create new entry
 			entity.set(name, {
 				name,
-				tags,
+				tags: applyTagOperations([], expression.operations),
 				mentions: [lineNum],
 				firstMention: lineNum,
 				lastMention: lineNum,
