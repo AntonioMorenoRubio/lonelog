@@ -4,6 +4,7 @@ import { TrackModal } from "./templates";
 import { TableResolver, TableDefinition } from "../utils/table-resolver";
 import { RollManager } from "../utils/roll-manager";
 import { CardRoller } from "../utils/card-roller";
+import { clockTagTemplate, eventTagTemplate, nextClockText } from "./tag-insertion";
 
 export class NotationCommands {
 	// Single symbol insertions
@@ -92,41 +93,44 @@ export class NotationCommands {
 		}
 	}
 
-	static insertEventClock(app: App, editor: Editor, settings: LonelogSettings): void {
-		// Scan the live editor content for the last [E:Name y/X] tag
-		const content = editor.getValue();
-		const eventRegex = /\[E:([^\]]+?)\s+(\d+)\/(\d+)\]/g;
-		let lastMatch: RegExpMatchArray | null = null;
-		let match: RegExpMatchArray | null;
+	static insertEvent(editor: Editor, settings: LonelogSettings): void {
+		const template = eventTagTemplate();
+		const cursor = editor.getCursor();
+		editor.replaceSelection(template.text);
 
-		while ((match = eventRegex.exec(content)) !== null) {
-			lastMatch = match;
+		if (settings.smartCursorPositioning) {
+			editor.setSelection(
+				{ line: cursor.line, ch: cursor.ch + template.nameStart },
+				{ line: cursor.line, ch: cursor.ch + template.nameEnd }
+			);
+		}
+	}
+
+	static insertClock(editor: Editor, settings: LonelogSettings): void {
+		const nextClock = nextClockText(editor.getValue());
+		if (nextClock) {
+			editor.replaceSelection(nextClock);
+			return;
 		}
 
-		if (lastMatch && lastMatch[1] && lastMatch[2] && lastMatch[3]) {
-			const eventName = lastMatch[1];
-			const currentValue = parseInt(lastMatch[2]);
-			const maxValue = parseInt(lastMatch[3]);
+		const template = clockTagTemplate();
+		const cursor = editor.getCursor();
+		editor.replaceSelection(template.text);
 
-			if (currentValue < maxValue) {
-				// Still in progress — increment silently
-				editor.replaceSelection(`[E:${eventName} ${currentValue + 1}/${maxValue}]`);
-				return;
-			}
-			// Clock is complete — fall through to insert fresh template below
+		if (settings.smartCursorPositioning) {
+			editor.setSelection(
+				{ line: cursor.line, ch: cursor.ch + template.nameStart },
+				{ line: cursor.line, ch: cursor.ch + template.nameEnd }
+			);
 		}
-		{
-			// No existing event — insert template and select "Name" for easy replacement
-			const text = "[E:Name 0/6]";
-			const cursor = editor.getCursor();
-			editor.replaceSelection(text);
-			if (settings.smartCursorPositioning) {
-				editor.setSelection(
-					{ line: cursor.line, ch: cursor.ch + 3 },
-					{ line: cursor.line, ch: cursor.ch + 7 }
-				);
-			}
-		}
+	}
+
+	/**
+	 * @deprecated Compatibility alias for the old command id.
+	 * The command now emits canonical [Clock:...] declarations.
+	 */
+	static insertEventClock(_app: App, editor: Editor, settings: LonelogSettings): void {
+		NotationCommands.insertClock(editor, settings);
 	}
 
 	static insertTrack(app: App, editor: Editor, settings: LonelogSettings): void {
