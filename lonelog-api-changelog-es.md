@@ -2,6 +2,21 @@
 
 Este archivo registra la API pública de Lonelog de forma independiente al changelog general del plugin.
 
+## v1.7.0
+
+### Cambios
+- Los helpers de escritura de progreso ahora emiten notación canónica de Lonelog 1.7.0:
+  - `kind: "event"` sin contador escribe `[E:Name]`.
+  - `kind: "event"` con `current` y `max` sigue aceptándose como entrada legacy de reloj de evento y escribe `[Clock:Name X/Y]`.
+  - `progress.mutate.upsertInContent/File` reconoce etiquetas de reloj legacy `[E:Name X/Y]` y las reemplaza por `[Clock:Name X/Y]` canónicas.
+  - `clock` y `track` requieren `current` y `max`; `timer` requiere `current`. Si faltan campos se lanza `LonelogApiError` con `INVALID_INPUT`.
+- `partylog.mutate.upsertThreadInContent/File` ahora emite transiciones canónicas `[Thread:Name|Old>New]` al actualizar un Thread existente. Los Threads nuevos, los Threads sin estado anterior y los estados sin cambios emiten `[Thread:Name|State]`.
+- Los resultados y eventos de mutación de Progress y Partylog exponen el tag canónico emitido.
+
+### Compatibilidad
+- La API pública sigue en v1. No hay cambios rompedores en la entrada: las llamadas existentes a `kind: "event"` con `current`/`max` siguen siendo válidas y `current` es opcional para declaraciones de evento.
+- Las etiquetas legacy siguen siendo legibles en las notas del usuario; los helpers de escritura solo emiten notación canónica.
+
 ## v1.6.1
 
 ### Agregado

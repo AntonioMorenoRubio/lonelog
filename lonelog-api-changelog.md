@@ -2,6 +2,21 @@
 
 This file tracks the public Lonelog API independently from the general plugin changelog.
 
+## v1.7.0
+
+### Changed
+- Progress write helpers now emit canonical Lonelog 1.7.0 notation:
+  - `kind: "event"` without a counter writes `[E:Name]`.
+  - `kind: "event"` with `current` and `max` remains accepted as a legacy event-clock input and writes `[Clock:Name X/Y]`.
+  - `progress.mutate.upsertInContent/File` recognizes legacy `[E:Name X/Y]` clock tags and replaces them with canonical `[Clock:Name X/Y]`.
+  - `clock` and `track` require `current` and `max`; `timer` requires `current`. Missing fields throw `LonelogApiError` with `INVALID_INPUT`.
+- `partylog.mutate.upsertThreadInContent/File` now emits canonical transitions `[Thread:Name|Old>New]` when updating an existing Thread. New Threads, Threads without a previous state, and unchanged states emit `[Thread:Name|State]`.
+- Progress and Partylog mutation results/events expose the canonical emitted tag.
+
+### Compatibility
+- The public API remains on v1. There are no breaking input changes: existing `kind: "event"` calls with `current`/`max` remain valid, and `current` is optional for event declarations.
+- Legacy tags remain readable in user notes; write helpers only emit canonical notation.
+
 ## v1.6.1
 
 ### Added

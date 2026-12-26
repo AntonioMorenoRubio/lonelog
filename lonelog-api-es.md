@@ -212,6 +212,50 @@ console.log(progress.progress);
 - `mutate.upsertThreadInContent/File`
 - `mutate.upsertPartyInContent/File`
 
+### Métodos de escritura de Progress y salida canónica
+
+- `serialize.tag`
+- `mutate.upsertInContent/File`
+
+Las escrituras de progreso emiten notación canónica de Lonelog 1.7.0 manteniendo compatible el contrato de entrada de la API pública v1:
+
+| `kind` | Campos requeridos | Salida | Notas |
+|---|---|---|---|
+| `event` | `name` | `[E:Name]` | Declaración de evento sin contador. |
+| `event` + `max` | `name`, `current`, `max` | `[Clock:Name X/Y]` | Entrada legacy de reloj de evento aceptada por compatibilidad v1; se emite como reloj canónico. |
+| `clock` | `name`, `current`, `max` | `[Clock:Name X/Y]` | |
+| `track` | `name`, `current`, `max` | `[Track:Name X/Y]` | `max` es obligatorio según Lonelog 1.7.0 (D.5.6). |
+| `timer` | `name`, `current` | `[Timer:Name X]` | |
+
+- Si faltan campos requeridos se lanza `LonelogApiError` con código `INVALID_INPUT`.
+- `upsertInContent/File` reemplaza la última declaración coincidente o añade una etiqueta canónica nueva.
+- Un evento sin contador coincide con declaraciones `[E:Name]`. No coincide con relojes legacy `[E:Name X/Y]` ni con referencias `[#E:Name]`.
+- `clock` y `event` con contador coinciden tanto con `[Clock:Name …]` canónico como con relojes legacy `[E:Name X/Y]`, y reemplazan las coincidencias legacy por `[Clock:Name X/Y]`.
+- Los resultados de mutación y el evento `progress-mutated` exponen el `tag` / `value` canónico. Las referencias `[#E:Name]` nunca se modifican.
+
+La API v1 se conserva: las entradas aceptadas anteriormente siguen siendo válidas y solo se canoniza la notación emitida. Las etiquetas legacy siguen siendo legibles en las notas del usuario.
+
+## Transiciones de estado de Thread en Partylog
+
+`upsertThreadInContent/File` gestiona un único estado por Thread:
+
+- Un Thread nuevo se declara como `[Thread:Name|State]`.
+- Actualizar un Thread existente emite una transición canónica: `[Thread:Name|Old>New]`.
+- Un Thread sin estado anterior, o una actualización al mismo estado, usa `[Thread:Name|State]` (sin `Old>Old`).
+- El estado anterior se lee del bloque Partylog objetivo (`blockIndex` si se indica).
+- Las referencias `[#Thread:Name]` nunca se modifican.
+- El evento `partylog-tag-mutated` expone el `tag` canónico emitido.
+
+Ejemplo:
+
+```ts
+api.partylog.mutate.upsertThreadInContent(
+  "```partylog\n[Thread:Escort Prince|Open]\n```",
+  { type: "thread", name: "Escort Prince", state: "Closed" }
+);
+// [Thread:Escort Prince|Open>Closed]
+```
+
 ## Targeting de encounters en Combat
 
 `encounterId` sale del propio parseo de combate:

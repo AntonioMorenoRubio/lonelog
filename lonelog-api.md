@@ -212,6 +212,50 @@ console.log(progress.progress);
 - `mutate.upsertThreadInContent/File`
 - `mutate.upsertPartyInContent/File`
 
+### Progress write methods and canonical output
+
+- `serialize.tag`
+- `mutate.upsertInContent/File`
+
+Progress writes emit canonical Lonelog 1.7.0 notation while keeping the public API v1 input contract compatible:
+
+| `kind` | Required fields | Output | Notes |
+|---|---|---|---|
+| `event` | `name` | `[E:Name]` | Event declaration without a counter. |
+| `event` + `max` | `name`, `current`, `max` | `[Clock:Name X/Y]` | Legacy event-clock input accepted for v1 compatibility; emitted as a canonical clock. |
+| `clock` | `name`, `current`, `max` | `[Clock:Name X/Y]` | |
+| `track` | `name`, `current`, `max` | `[Track:Name X/Y]` | `max` is required by Lonelog 1.7.0 (D.5.6). |
+| `timer` | `name`, `current` | `[Timer:Name X]` | |
+
+- Missing required fields throw `LonelogApiError` with code `INVALID_INPUT`.
+- `upsertInContent/File` replaces the last matching declaration or appends a new canonical tag.
+- An event without a counter matches `[E:Name]` declarations. It does not match legacy `[E:Name X/Y]` clocks or `[#E:Name]` references.
+- `clock` and `event` with a counter match both canonical `[Clock:Name …]` and legacy `[E:Name X/Y]` clocks, replacing legacy matches with `[Clock:Name X/Y]`.
+- Mutation results and the `progress-mutated` event expose the canonical `tag` / `value`. References `[#E:Name]` are never modified.
+
+API v1 is preserved: previously accepted inputs remain valid, and only the emitted notation is canonicalized. Legacy tags remain readable in user notes.
+
+## Partylog Thread state transitions
+
+`upsertThreadInContent/File` manages a single state per Thread:
+
+- A new Thread is declared as `[Thread:Name|State]`.
+- Updating an existing Thread emits a canonical transition: `[Thread:Name|Old>New]`.
+- A Thread without previous state, or an update to the same state, uses `[Thread:Name|State]` (no `Old>Old`).
+- The previous state is read from the targeted Partylog block (`blockIndex` when provided).
+- References `[#Thread:Name]` are never modified.
+- The `partylog-tag-mutated` event exposes the canonical emitted `tag`.
+
+Example:
+
+```ts
+api.partylog.mutate.upsertThreadInContent(
+  "```partylog\n[Thread:Escort Prince|Open]\n```",
+  { type: "thread", name: "Escort Prince", state: "Closed" }
+);
+// [Thread:Escort Prince|Open>Closed]
+```
+
 ## Combat encounter targeting
 
 `encounterId` comes from the parsed combat data itself:
