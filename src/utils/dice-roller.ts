@@ -41,10 +41,15 @@ export class DiceRoller {
 	static roll(notation: string): RollResult | null {
 		// Clean notation: remove spaces (but keep track of original for flags)
 		const original = notation.trim();
-		const clean = original.replace(/\s+/g, "").toLowerCase();
+		// Roll context is temporary and must not contribute modifiers or signs to the roll.
+		const withoutContext = original.replace(/[+-]?\[[^\]]*\]/g, " ");
+		const clean = withoutContext.replace(/\s+/g, "").toLowerCase();
+		const cleanWithoutContext = clean;
 
-		// Remove context tags [...] before parsing dice to prevent them from interfering
-		const cleanWithoutContext = clean.replace(/\[.*?\]/g, "");
+		// Advanced keep/drop/explode markers must not be interpreted as plain modifiers.
+		if (/\d*d(?:\d+|f)(?:[kK][hHlL]?\d*|[dD][hHlL]\d*|!)/i.test(cleanWithoutContext)) {
+			return null;
+		}
 
 		// Use a unified regex to find dice pools (e.g., 2d6, 4df) or static modifiers (e.g., +5, -2)
 		const tokenRegex = /([+-]?)(?:(\d*)d(\d+|f)|(\d+))/gi;
@@ -208,6 +213,12 @@ export class DiceRoller {
 			// Extract pure notation from this segment
 			const eqIndex = seg.indexOf("=");
 			const notation = eqIndex !== -1 ? seg.substring(0, eqIndex).trim() : seg.trim();
+			let targetSuffix = "";
+			if (eqIndex !== -1) {
+				const afterEquals = seg.slice(eqIndex + 1);
+				const targetMatch = /\s+(?:vs\b|>=|<=|≥|≤|>|<).*$/i.exec(afterEquals);
+				if (targetMatch) targetSuffix = targetMatch[0].trimEnd();
+			}
 
 			// If we only have one segment and a result was provided, use it directly
 			// to avoid re-rolling (preserves the exact rolls and supports advanced rollers)
@@ -280,7 +291,7 @@ export class DiceRoller {
 				}
 			}
 
-			return `${notation}=${resultSuffix}`;
+			return `${notation}=${resultSuffix}${targetSuffix}`;
 		});
 
 		let finalLine = `${prefix}${formattedSegments.join(", ")}`;

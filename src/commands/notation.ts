@@ -254,7 +254,7 @@ export class NotationCommands {
 		const tables = TableResolver.parseTables(fullContent);
 
 		// 1. Detection: Are we on a gen: header?
-		const isGenHeader = lineText.trimStart().toLowerCase().startsWith("gen:");
+		const isGenHeader = RollManager.isGeneratorHeaderLine(lineText);
 
 		if (isGenHeader) {
 			// Roll all indented lines below

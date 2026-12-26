@@ -7,10 +7,10 @@ export class AdvancedDiceRoller {
 	 */
 	static roll(notation: string): RollResult | null {
 		const original = notation.trim();
-		const clean = original.replace(/\s+/g, "").toLowerCase();
-
-		// Remove context tags [...] before parsing dice to prevent them from interfering
-		const cleanWithoutContext = clean.replace(/\[.*?\]/g, "");
+		// Roll context is temporary and must not contribute modifiers or signs to the roll.
+		const withoutContext = original.replace(/[+-]?\[[^\]]*\]/g, " ");
+		const clean = withoutContext.replace(/\s+/g, "").toLowerCase();
+		const cleanWithoutContext = clean;
 
 		// Basic fallback if no advanced features detected
 		if (!cleanWithoutContext.match(/[k!d]|cs|cf|min|max|>=|<=|>|</i)) {

@@ -7,6 +7,7 @@
 import { App, MarkdownPostProcessorContext, TFile } from "obsidian";
 import { tokenizeLines, getTokenClass, Token } from "./lonelog-tokenizer";
 import { DiceRoller } from "./dice-roller";
+import { AdvancedDiceRoller } from "./advanced-dice-roller";
 import { CardRoller } from "./card-roller";
 import { TableResolver } from "./table-resolver";
 import { RollManager } from "./roll-manager";
@@ -57,7 +58,12 @@ function renderLine(
 			isIndented)
 	) {
 		const notation = DiceRoller.extractNotation(rawLine);
-		if (notation) {
+		const rollable = notation !== null && (
+			settings.enableDiceNotationAddon
+				? AdvancedDiceRoller.roll(notation) !== null
+				: DiceRoller.roll(notation) !== null
+		);
+		if (notation !== null && rollable) {
 			const btn = lineEl.createSpan({
 				cls: "lonelog-dice-widget",
 				text: "🎲",
@@ -80,7 +86,7 @@ function renderLine(
 				if (rawLineAtRoll === undefined) return;
 
 				const tables = TableResolver.parseTables(content);
-					const isGenHeader = asString(rawLineAtRoll).trimStart().toLowerCase().startsWith("gen:");
+					const isGenHeader = RollManager.isGeneratorHeaderLine(asString(rawLineAtRoll));
 				
 				const lineChanges = new Map<number, string>();
 

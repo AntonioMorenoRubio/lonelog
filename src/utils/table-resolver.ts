@@ -34,8 +34,8 @@ export class TableResolver {
 			// Ignore completely empty lines
 			if (trimmed === "") continue;
 
-			// Look for table header: tbl: Name (d6) or tbl: Name [Option A, ...]
-			const headerMatch = /^\s*tbl:\s*([^([]+)(?:\(([^)]+)\)|\[([^\]]+)\])/i.exec(line);
+			// Look for table header: tbl: Name (d6), gen: Name (d6), or tbl: Name [Option A, ...]
+			const headerMatch = /^\s*(?:tbl|gen):\s*([^([]+)(?:\(([^)]+)\)|\[([^\]]+)\])/i.exec(line);
 			
 			if (headerMatch && headerMatch[1]) {
 				const name = headerMatch[1].trim();
@@ -106,7 +106,7 @@ export class TableResolver {
 	 * Returns { tableName: "Forest Encounter", rollValue: 5 }
 	 */
 	static parseRollLine(line: string): { tableName: string; value: number } | null {
-		const match = /tbl:\s*([^=->\n]+)\s*(\d*d(?:\d+|f))?\s*=\s*([+-]?\d+)/i.exec(line);
+		const match = /(?:tbl|gen):\s*([^=->\n]+)\s*(\d*d(?:\d+|f))?\s*=\s*([+-]?\d+)/i.exec(line);
 		if (match && match[1] && match[3]) {
 			return {
 				tableName: match[1].trim().toLowerCase(),

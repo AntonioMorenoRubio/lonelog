@@ -9,6 +9,7 @@ import { Range, RangeSetBuilder } from "@codemirror/state";
 import { EditorState } from "@codemirror/state";
 import { tokenizeLines, getTokenClass, Token, isLonelogFenceLine } from "./lonelog-tokenizer";
 import { DiceRoller } from "./dice-roller";
+import { AdvancedDiceRoller } from "./advanced-dice-roller";
 import { CardRoller } from "./card-roller";
 import { TableResolver } from "./table-resolver";
 import { RollManager } from "./roll-manager";
@@ -96,7 +97,7 @@ class DiceWidget extends WidgetType {
 		const lineText = asString(line.text);
 		
 		// 1. Detection: Are we on a gen: header?
-		const isGenHeader = lineText.trimStart().toLowerCase().startsWith("gen:");
+		const isGenHeader = RollManager.isGeneratorHeaderLine(lineText);
 		const fullContent = asString(view.state.doc.toString());
 		const tables = TableResolver.parseTables(fullContent);
 
@@ -317,7 +318,12 @@ function processLineDecorations(
 		} else {
 			// standard dice roller
 			const notation = DiceRoller.extractNotation(lineText);
-			if (notation && DiceRoller.roll(notation) !== null) {
+			const rollable = notation !== null && (
+				settings.enableDiceNotationAddon
+					? AdvancedDiceRoller.roll(notation) !== null
+					: DiceRoller.roll(notation) !== null
+			);
+			if (notation !== null && rollable) {
 				decorations.push({
 					from: line.to,
 					to: line.to,
