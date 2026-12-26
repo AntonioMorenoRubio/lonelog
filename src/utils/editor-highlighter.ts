@@ -7,7 +7,7 @@
 import { EditorView, Decoration, DecorationSet, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import { Range, RangeSetBuilder } from "@codemirror/state";
 import { EditorState } from "@codemirror/state";
-import { tokenizeLines, getTokenClass, Token } from "./lonelog-tokenizer";
+import { tokenizeLines, getTokenClass, Token, isLonelogFenceLine } from "./lonelog-tokenizer";
 import { DiceRoller } from "./dice-roller";
 import { CardRoller } from "./card-roller";
 import { TableResolver } from "./table-resolver";
@@ -34,7 +34,7 @@ function findLonelogBlocks(state: EditorState): Array<{ from: number, to: number
 		const line = doc.line(lineNum);
 		const text = asString(line.text).trimStart();
 
-		if (!inLonelogBlock && (text.startsWith("```lonelog") || text.startsWith("```partylog"))) {
+		if (!inLonelogBlock && isLonelogFenceLine(text)) {
 			inLonelogBlock = true;
 			blockStart = line.to + 1;
 		} else if (inLonelogBlock && text.startsWith("```")) {

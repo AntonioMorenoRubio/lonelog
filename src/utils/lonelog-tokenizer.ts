@@ -66,7 +66,7 @@ const LINE_START_PATTERNS: Array<{ pattern: RegExp; type: Exclude<TokenType, "re
 	{ pattern: /^gen:/i, type: "generator" },
 	{ pattern: /^\(/, type: "meta" },
 	{ pattern: /^(\\---?|---\\|-{3,})/, type: "narrative" },
-	{ pattern: /^(?:###\s*(?:Scene|Escena)\b|T?\d*-?S\d+(?:\.\d+|[a-z])?\b)/i, type: "scene" },
+	{ pattern: /^(?:###\s*(?:Scene|Escena)\b|(?:###\s*)?T?\d*-?S\d+(?:\.\d+|[a-z])?\b)/i, type: "scene" },
 	{ pattern: /^(?:={3,}.+?={3,}|##\s+Sesi[óo]n\b|##\s+Session\b)/i, type: "header" },
 	{ pattern: /^Rd\d+\b/i, type: "round" },
 	{ pattern: /^\[\/?COMBAT\]/i, type: "combat-block" },
@@ -92,99 +92,161 @@ function getTagTokenType(tagText: string): TokenType {
 
 function buildInlineTagTokens(lineText: string): InlineTokenMatch[] {
 	const inlineTokens: InlineTokenMatch[] = [];
-
 	BRACKET_TAG_RE.lastIndex = 0;
 	let match: RegExpExecArray | null;
+
 	while ((match = BRACKET_TAG_RE.exec(lineText)) !== null) {
 		const tagText = match[0];
-		const type = getTagTokenType(tagText);
-
-		if (tagText.includes("->")) {
-			const arrowIndex = tagText.indexOf("->");
-			inlineTokens.push({
-				start: match.index,
-				end: match.index + arrowIndex,
-				type,
-			});
-			inlineTokens.push({
-				start: match.index + arrowIndex + 2,
-				end: match.index + tagText.length,
-				type,
-			});
-		} else {
-			inlineTokens.push({
-				start: match.index,
-				end: match.index + tagText.length,
-				type,
-			});
-		}
+		inlineTokens.push({
+			start: match.index,
+			end: match.index + tagText.length,
+			type: getTagTokenType(tagText),
+		});
 	}
 
 	return inlineTokens;
 }
 
-function buildLineTokens(lineText: string, lineType: TokenType | null, inlineTokens: InlineTokenMatch[]): Token[] {
+interface BaseSegment {
+	start: number;
+	end: number;
+	type: TokenType;
+}
+
+interface CompactElement {
+	start: number;
+	end: number;
+	type: TokenType;
+}
+
+function buildBaseSegments(lineText: string, lineType: TokenType | null, compact: CompactElement[]): BaseSegment[] {
+	if (compact.length === 0) {
+		return [{ start: 0, end: lineText.length, type: lineType ?? "text" }];
+	}
+
+	const segments: BaseSegment[] = [];
+	const first = compact[0];
+	if (first && first.start > 0) {
+		segments.push({
+			start: 0,
+			end: first.start,
+			type: lineType ?? "text",
+		});
+	}
+
+	compact.forEach((element, index) => {
+		const next = compact[index + 1];
+		segments.push({
+			start: element.start,
+			end: next ? next.start : lineText.length,
+			type: element.type,
+		});
+	});
+
+	return segments;
+}
+
+const COMPACT_SYMBOL_RE = /(^|\s)(@(?:\([^)]+\))?|!|\?|d(?:\([^)]+\))?:|tbl:|gen:|=>)/gi;
+
+function findCompactElements(
+	lineText: string,
+	tagTokens: InlineTokenMatch[]
+): CompactElement[] {
+	const elements: CompactElement[] = [];
+	let match: RegExpExecArray | null;
+
+	COMPACT_SYMBOL_RE.lastIndex = 0;
+	while ((match = COMPACT_SYMBOL_RE.exec(lineText)) !== null) {
+		const tokenText = match[2];
+		if (!tokenText) continue;
+
+		const start = match.index + (match[1]?.length ?? 0);
+		const end = start + tokenText.length;
+		if (tagTokens.some((tag) => start >= tag.start && start < tag.end)) continue;
+
+		const lower = tokenText.toLowerCase();
+		let type: TokenType | null = null;
+		if (tokenText.startsWith("@")) type = "action";
+		else if (tokenText === "!") type = "world-event";
+		else if (tokenText === "?") type = "question";
+		else if (lower.startsWith("d")) type = "dice";
+		else if (lower === "tbl:") type = "table";
+		else if (lower === "gen:") type = "generator";
+		else if (tokenText === "=>") type = "consequence";
+
+		if (type) elements.push({ start, end, type });
+	}
+
+	return elements;
+}
+
+function isInsideTag(index: number, tags: InlineTokenMatch[]): boolean {
+	return tags.some((tag) => index >= tag.start && index < tag.end);
+}
+
+function buildResultArrowTokens(
+	lineText: string,
+	lineType: TokenType | null,
+	segments: BaseSegment[],
+	tagTokens: InlineTokenMatch[]
+): InlineTokenMatch[] {
+	const result: InlineTokenMatch[] = [];
+	if (lineType === "consequence") return result;
+
+	RESULT_ARROW_RE.lastIndex = 0;
+	let match: RegExpExecArray | null;
+	while ((match = RESULT_ARROW_RE.exec(lineText)) !== null) {
+		if (match.index > 0 && lineText[match.index - 1] === "=") continue;
+		if (isInsideTag(match.index, tagTokens)) continue;
+
+		const before = lineText.slice(0, match.index);
+		const segment = segments.find(
+			(item) => match!.index >= item.start && match!.index < item.end
+		);
+		const contextual =
+			before.trim() === "" ||
+			(lineType !== null && ["dice", "table", "generator", "question"].includes(lineType)) ||
+			(segment !== undefined && ["dice", "table", "generator", "question"].includes(segment.type)) ||
+			/\d*d(?:\d+|%|f)/i.test(before);
+
+		if (!contextual) continue;
+		result.push({ start: match.index, end: match.index + 2, type: "result" });
+	}
+
+	return result;
+}
+
+function buildLineTokens(lineText: string, segments: BaseSegment[], inlineTokens: InlineTokenMatch[]): Token[] {
 	const tokens: Token[] = [];
-	inlineTokens.sort((a, b) => a.start - b.start);
+	const sortedInline = [...inlineTokens].sort((a, b) => a.start - b.start);
 
-	if (lineType) {
-		let pos = 0;
-
-		for (const inline of inlineTokens) {
+	for (const segment of segments) {
+		let pos = segment.start;
+		for (const inline of sortedInline) {
+			if (inline.start < segment.start || inline.start >= segment.end) continue;
 			if (inline.start > pos) {
 				tokens.push({
-					type: lineType,
+					type: segment.type,
 					start: pos,
 					end: inline.start,
 					text: lineText.slice(pos, inline.start),
 				});
 			}
-
 			tokens.push({
 				type: inline.type,
 				start: inline.start,
-				end: inline.end,
-				text: lineText.slice(inline.start, inline.end),
+				end: Math.min(inline.end, segment.end),
+				text: lineText.slice(inline.start, Math.min(inline.end, segment.end)),
 			});
-			pos = inline.end;
+			pos = Math.min(inline.end, segment.end);
 		}
 
-		if (pos < lineText.length) {
+		if (pos < segment.end) {
 			tokens.push({
-				type: lineType,
+				type: segment.type,
 				start: pos,
-				end: lineText.length,
-				text: lineText.slice(pos),
-			});
-		}
-	} else {
-		let pos = 0;
-
-		for (const inline of inlineTokens) {
-			if (inline.start > pos) {
-				tokens.push({
-					type: "text",
-					start: pos,
-					end: inline.start,
-					text: lineText.slice(pos, inline.start),
-				});
-			}
-
-			tokens.push({
-				type: inline.type,
-				start: inline.start,
-				end: inline.end,
-				text: lineText.slice(inline.start, inline.end),
-			});
-			pos = inline.end;
-		}
-
-		if (pos < lineText.length) {
-			tokens.push({
-				type: "text",
-				start: pos,
-				end: lineText.length,
-				text: lineText.slice(pos),
+				end: segment.end,
+				text: lineText.slice(pos, segment.end),
 			});
 		}
 	}
@@ -212,23 +274,28 @@ function tokenizeStandaloneLine(lineText: string, options?: ParserOptions): Toke
 		}
 	}
 
-	const inlineTokens: InlineTokenMatch[] = [];
+	const tagTokens = buildInlineTagTokens(lineText);
+	const compactAllowed =
+		lineType === null ||
+		["action", "question", "dice", "table", "generator", "scene"].includes(lineType);
+	const compactTokens = compactAllowed
+		? findCompactElements(lineText, tagTokens)
+		: [];
+	const segments = buildBaseSegments(lineText, lineType, compactTokens);
+	const inlineTokens = [
+		...tagTokens,
+		...buildResultArrowTokens(lineText, lineType, segments, tagTokens),
+	];
 
-	if (lineType !== "consequence") {
-		RESULT_ARROW_RE.lastIndex = 0;
-		let match: RegExpExecArray | null;
-		while ((match = RESULT_ARROW_RE.exec(lineText)) !== null) {
-			if (match.index > 0 && lineText[match.index - 1] === "=") continue;
-			inlineTokens.push({
-				start: match.index,
-				end: match.index + 2,
-				type: "result",
-			});
-		}
-	}
+	return buildLineTokens(lineText, segments, inlineTokens);
+}
 
-	inlineTokens.push(...buildInlineTagTokens(lineText));
-	return buildLineTokens(lineText, lineType, inlineTokens);
+/**
+ * Whether a line opens a fenced code block recognized by the plugin.
+ * Only exact lonelog/partylog languages are accepted.
+ */
+export function isLonelogFenceLine(lineText: string): boolean {
+	return /^`{3,}(?:lonelog|partylog)(?:\s|$)/.test(lineText.trimStart());
 }
 
 // ---------------------------------------------------------------------------

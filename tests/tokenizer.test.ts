@@ -1,6 +1,53 @@
-import { tokenizeLine, tokenizeLines } from "../src/utils/lonelog-tokenizer";
+import { isLonelogFenceLine, tokenizeLine, tokenizeLines } from "../src/utils/lonelog-tokenizer";
 
 describe("Tokenizer", () => {
+	test("tokenizes compact notation with multiple elements in one line", () => {
+		const tokens = tokenizeLine(
+			"S1 @Sneak d:4<5 -> F => noise [Clock:Alert 1/6] ?Seen? ->Nb (3) => distracted"
+		);
+		const types = tokens.map((token) => token.type);
+
+		expect(types).toContain("scene");
+		expect(types).toContain("action");
+		expect(types).toContain("dice");
+		expect(types).toContain("consequence");
+		expect(types).toContain("tag");
+		expect(types).toContain("question");
+		expect(types.filter((type) => type === "result")).toHaveLength(2);
+	});
+
+	test("does not treat arrows inside tags or prose as results", () => {
+		const tagTokens = tokenizeLine("[N:Guard|alert->unconscious]");
+		expect(tagTokens.every((token) => token.type === "tag")).toBe(true);
+
+		const proseTokens = tokenizeLine("He moved -> quickly");
+		expect(proseTokens.some((token) => token.type === "result")).toBe(false);
+	});
+
+	test("highlights a storyline POV declaration on the scene line", () => {
+		const tokens = tokenizeLine("T1-S1 *City archives* @(Jordan)");
+		expect(tokens[0]?.type).toBe("scene");
+		expect(tokens.some((token) => token.type === "action" && token.text === "@(Jordan)")).toBe(true);
+
+		const headingTokens = tokenizeLine("### T1-S1 *City archives* @(Jordan)");
+		expect(headingTokens[0]?.type).toBe("scene");
+		expect(headingTokens.some((token) => token.type === "action" && token.text === "@(Jordan)")).toBe(true);
+	});
+
+	test("does not treat non-persistent brackets as tags", () => {
+		for (const line of ["[Label]", "[Threads]", "[cover]", "[flanking, high ground]"]) {
+			expect(tokenizeLine(line).some((token) => token.type === "tag")).toBe(false);
+		}
+	});
+
+	test("recognizes only exact lonelog and partylog code fences", () => {
+		expect(isLonelogFenceLine("```lonelog")).toBe(true);
+		expect(isLonelogFenceLine("```partylog")).toBe(true);
+		expect(isLonelogFenceLine("  ```lonelog ")).toBe(true);
+		expect(isLonelogFenceLine("```lonelog-extra")).toBe(false);
+		expect(isLonelogFenceLine("```partylog-custom")).toBe(false);
+	});
+
 	test("should tokenize Partylog world events", () => {
 		const tokens = tokenizeLine("! The ceiling begins to crack");
 		expect(tokens[0]?.type).toBe("world-event");

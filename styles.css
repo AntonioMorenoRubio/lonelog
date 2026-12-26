@@ -563,7 +563,7 @@ If your plugin does not need CSS, delete this file.
 }
 
 .ll-scene {
-	color: var(--ll-action-color, #3b82f6);
+	color: var(--ll-scene-color, #3b82f6);
 	font-weight: 700;
 	border-bottom: 1px solid var(--background-modifier-border);
 }
@@ -676,7 +676,7 @@ If your plugin does not need CSS, delete this file.
 }
 
 .theme-dark .ll-scene {
-	color: var(--ll-action-color, #60a5fa);
+	color: var(--ll-scene-color, #60a5fa);
 }
 
 .theme-dark .ll-header {
@@ -763,7 +763,7 @@ If your plugin does not need CSS, delete this file.
 }
 
 .ll-ed-scene {
-	color: var(--ll-action-color, #3b82f6);
+	color: var(--ll-scene-color, #3b82f6);
 	font-weight: 700;
 }
 
