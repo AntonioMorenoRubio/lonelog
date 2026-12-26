@@ -1,6 +1,7 @@
 import type { App, TFile } from "obsidian";
 import type { LonelogSettings } from "./settings";
 import { NotationParser, type ParsedElements, type ParsedItem, type ParsedProgress, type ParsedRoom } from "./utils/parser";
+import { applyThreadOperations, parseTagForReading } from "./utils/tag-syntax";
 import { tokenizeLine, tokenizeLines, type Token } from "./utils/lonelog-tokenizer";
 import { PartylogParser, type PartylogParsedDocument } from "./utils/partylog-parser";
 
@@ -623,7 +624,7 @@ export interface LonelogApiWealthCurrencyInput {
 export interface LonelogApiProgressTagInput {
 	kind: "clock" | "event" | "track" | "timer";
 	name: string;
-	current: number;
+	current?: number;
 	max?: number;
 }
 
@@ -841,34 +842,42 @@ function findLastMatch(content: string, regex: RegExp): RegExpExecArray | null {
 	return lastMatch;
 }
 
+function serializeClockTag(input: LonelogApiProgressTagInput): string {
+	if (input.current === undefined || input.max === undefined) {
+		throw new LonelogApiError(
+			LONELOG_API_ERROR_CODES.INVALID_INPUT,
+			"Clocks require current and max values."
+		);
+	}
+	return `[Clock:${input.name} ${input.current}/${input.max}]`;
+}
+
 function serializeProgressTag(input: LonelogApiProgressTagInput): string {
 	switch (input.kind) {
 		case "timer":
+			if (input.current === undefined) {
+				throw new LonelogApiError(
+					LONELOG_API_ERROR_CODES.INVALID_INPUT,
+					"Timers require a current value."
+				);
+			}
 			return `[Timer:${input.name} ${input.current}]`;
 		case "event":
 			if (input.max === undefined) {
-				throw new LonelogApiError(
-					LONELOG_API_ERROR_CODES.INVALID_INPUT,
-					"Event clocks require a max value."
-				);
+				return `[E:${input.name}]`;
 			}
-			return `[E:${input.name} ${input.current}/${input.max}]`;
+			// Legacy event-clock inputs keep working but emit the canonical clock form.
+			return serializeClockTag(input);
+		case "clock":
+			return serializeClockTag(input);
 		case "track":
-			if (input.max === undefined) {
+			if (input.current === undefined || input.max === undefined) {
 				throw new LonelogApiError(
 					LONELOG_API_ERROR_CODES.INVALID_INPUT,
-					"Tracks require a max value."
+					"Tracks require current and max values."
 				);
 			}
 			return `[Track:${input.name} ${input.current}/${input.max}]`;
-		case "clock":
-			if (input.max === undefined) {
-				throw new LonelogApiError(
-					LONELOG_API_ERROR_CODES.INVALID_INPUT,
-					"Clocks require a max value."
-				);
-			}
-			return `[Clock:${input.name} ${input.current}/${input.max}]`;
 	}
 }
 
@@ -881,13 +890,17 @@ function upsertProgressInContent(content: string, input: LonelogApiProgressTagIn
 			regex = new RegExp(`\\[Timer:${escapeRegex(input.name)}\\s+\\d+(?:\\s*->\\s*\\d+)?\\]`, "g");
 			break;
 		case "event":
-			regex = new RegExp(`\\[E:${escapeRegex(input.name)}\\s+\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?(?:\\s*->\\s*\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?)?\\]`, "g");
+			if (input.max !== undefined) {
+				regex = new RegExp(`\\[(?:Clock|E):${escapeRegex(input.name)}\\s+\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?(?:\\s*->\\s*\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?)?\\]`, "g");
+			} else {
+				regex = new RegExp(`\\[E:${escapeRegex(input.name)}\\]`, "g");
+			}
 			break;
 		case "track":
 			regex = new RegExp(`\\[Track:${escapeRegex(input.name)}\\s+\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?(?:\\s*->\\s*\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?)?\\]`, "g");
 			break;
 		case "clock":
-			regex = new RegExp(`\\[Clock:${escapeRegex(input.name)}\\s+\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?(?:\\s*->\\s*\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?)?\\]`, "g");
+			regex = new RegExp(`\\[(?:Clock|E):${escapeRegex(input.name)}\\s+\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?(?:\\s*->\\s*\\d+(?:\\.\\d+)?\\/\\d+(?:\\.\\d+)?)?\\]`, "g");
 			break;
 	}
 
@@ -1291,6 +1304,41 @@ function appendRawPartylogLineToBlockContent(content: string, blockIndex: number
 	};
 }
 
+function getPartylogBlockLines(content: string, blockIndex: number | undefined): string[] | null {
+	const block = resolvePartylogBlock(content, blockIndex);
+	if (!block) return null;
+
+	const blockText = block[0];
+	const inner = blockText.replace(/^```partylog\b\s*\n?/, "").replace(/\n?```$/, "");
+	return inner.length > 0 ? inner.split("\n") : [];
+}
+
+function findLastThreadState(content: string, name: string, blockIndex: number | undefined): string {
+	const lines = getPartylogBlockLines(content, blockIndex);
+	if (!lines) return "";
+
+	const matcher = new RegExp(`^\\[Thread:${escapeRegex(name)}(?:\\||\\])`, "i");
+	for (let index = lines.length - 1; index >= 0; index--) {
+		const line = lines[index] ?? "";
+		if (!matcher.test(line)) continue;
+
+		const tagMatch = line.match(/\[Thread:[^\]]*\]/i);
+		if (!tagMatch) continue;
+		try {
+			const expression = parseTagForReading(tagMatch[0]);
+			return applyThreadOperations("", expression.operations);
+		} catch {
+			return "";
+		}
+	}
+	return "";
+}
+
+function formatThreadTransitionState(previousState: string, nextState: string | undefined): string | undefined {
+	if (!previousState || !nextState || previousState === nextState) return nextState;
+	return `${previousState}>${nextState}`;
+}
+
 function upsertRawPartylogLineInBlockContent(
 	content: string,
 	blockIndex: number | undefined,
@@ -1309,8 +1357,7 @@ function upsertRawPartylogLineInBlockContent(
 	}
 
 	const blockText = block[0];
-	const inner = blockText.replace(/^```partylog\b\s*\n?/, "").replace(/\n?```$/, "");
-	const lines = inner.length > 0 ? inner.split("\n") : [];
+	const lines = getPartylogBlockLines(content, blockIndex) ?? [];
 	let replaced = false;
 	for (let index = lines.length - 1; index >= 0; index--) {
 		if (matcher.test(lines[index] ?? "")) {
@@ -2386,7 +2433,9 @@ export function createLonelogApi(host: LonelogApiHost): {
 					return result;
 				},
 				upsertThreadInContent(content: string, input: LonelogApiPartylogTagInput, blockIndex?: number): LonelogApiMutationResult<string> {
-					const tag = serializePartylogTag({ ...input, type: "thread" });
+					const previousState = findLastThreadState(content, input.name ?? "", blockIndex);
+					const state = formatThreadTransitionState(previousState, input.state);
+					const tag = serializePartylogTag({ ...input, type: "thread", state });
 					const result = upsertRawPartylogLineInBlockContent(content, blockIndex, tag, new RegExp(`^\\[Thread:${escapeRegex(input.name ?? "")}(?:\\||\\])`, "i"));
 					events.trigger("partylog-tag-mutated", { target: "content", tag, action: "upsert-thread" });
 					return result;

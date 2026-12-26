@@ -672,6 +672,16 @@ describe("Lonelog public API", () => {
 			current: 2,
 			max: 6,
 		})).toBe("[Clock:Ritual 2/6]");
+		expect(api.progress.serialize.tag({
+			kind: "event",
+			name: "Discovery",
+		})).toBe("[E:Discovery]");
+		expect(api.progress.serialize.tag({
+			kind: "event",
+			name: "Ritual",
+			current: 2,
+			max: 6,
+		})).toBe("[Clock:Ritual 2/6]");
 
 		const updateResult = api.progress.mutate.upsertInContent("[Track:Ritual 1/6]", {
 			kind: "track",
@@ -689,6 +699,29 @@ describe("Lonelog public API", () => {
 		});
 		expect(insertResult.content).toBe("[Timer:Dawn 4]");
 		expect(insertResult.inserted).toBe(true);
+
+		const eventResult = api.progress.mutate.upsertInContent("[E:Discovery]", {
+			kind: "event",
+			name: "Discovery",
+		});
+		expect(eventResult.content).toBe("[E:Discovery]");
+		expect(eventResult.updated).toBe(true);
+
+		const legacyClockResult = api.progress.mutate.upsertInContent("[E:Ritual 2/6]", {
+			kind: "clock",
+			name: "Ritual",
+			current: 3,
+			max: 6,
+		});
+		expect(legacyClockResult.content).toBe("[Clock:Ritual 3/6]");
+
+		const legacyEventClockResult = api.progress.mutate.upsertInContent("[E:Alert 1/4]", {
+			kind: "event",
+			name: "Alert",
+			current: 2,
+			max: 4,
+		});
+		expect(legacyEventClockResult.content).toBe("[Clock:Alert 2/4]");
 
 		const fileResult = await api.progress.mutate.upsertInFile({ extension: "md" } as never, {
 			kind: "track",
@@ -824,7 +857,28 @@ describe("Lonelog public API", () => {
 			name: "Escort Prince",
 			state: "Closed",
 		});
-		expect(threadUpsert.content).toContain("[Thread:Escort Prince|Closed]");
+		expect(threadUpsert.content).toContain("[Thread:Escort Prince|Open>Closed]");
+
+		const threadTransition = api.partylog.mutate.upsertThreadInContent("```partylog\n[Thread:Escort Prince|Open>Closed]\n```", {
+			type: "thread",
+			name: "Escort Prince",
+			state: "Abandoned",
+		});
+		expect(threadTransition.content).toContain("[Thread:Escort Prince|Closed>Abandoned]");
+
+		const threadSameState = api.partylog.mutate.upsertThreadInContent("```partylog\n[Thread:Escort Prince|Open]\n```", {
+			type: "thread",
+			name: "Escort Prince",
+			state: "Open",
+		});
+		expect(threadSameState.content).toContain("[Thread:Escort Prince|Open]");
+
+		const newThread = api.partylog.mutate.upsertThreadInContent("", {
+			type: "thread",
+			name: "Find the Key",
+			state: "Open",
+		});
+		expect(newThread.content).toContain("[Thread:Find the Key|Open]");
 
 		const partyUpsert = api.partylog.mutate.upsertPartyInContent("```partylog\n[Party:Gold 150|Rations 10]\n```", {
 			type: "party",
