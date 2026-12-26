@@ -59,6 +59,10 @@ export function parseCanonicalTag(rawTag: string): TagExpression {
 		throw new TagSyntaxError("A tag must have a type and a name");
 	}
 
+	if (/\s*[×x][+-]?\d+$/i.test(name)) {
+		throw new TagSyntaxError("Counts must be written as a value like |×N or |xN, not as part of the name");
+	}
+
 	if (body.includes("->")) {
 		throw new TagSyntaxError("Use '>' or '→' as a tag replacement operator, not '->'");
 	}
@@ -79,14 +83,25 @@ export function normalizeLegacyTag(rawTag: string): string {
 
 	const body = match[1];
 	const firstPipe = body.indexOf("|");
-	if (firstPipe === -1) return rawTag;
+	const head = firstPipe === -1 ? body : body.slice(0, firstPipe);
+	const values = (firstPipe === -1 ? "" : body.slice(firstPipe + 1)).replace(/->/g, ">");
 
-	const head = body.slice(0, firstPipe);
-	const values = body
-		.slice(firstPipe + 1)
-		.replace(/->/g, ">");
+	let normalizedHead = head;
+	let countOperation = "";
+	const colonIndex = head.indexOf(":");
+	if (colonIndex > 0) {
+		const typePart = head.slice(0, colonIndex);
+		const namePart = head.slice(colonIndex + 1);
+		const countMatch = /^(.*?)\s*[×x]([+-]?\d+)\s*$/i.exec(namePart);
+		if (countMatch?.[1]?.trim() && countMatch[2] !== undefined) {
+			normalizedHead = `${typePart}:${countMatch[1].trim()}`;
+			countOperation = `×${countMatch[2]}`;
+		}
+	}
 
-	return `[${head}|${values}]`;
+	const operationParts = [countOperation, values].filter(Boolean);
+	const suffix = operationParts.length > 0 ? `|${operationParts.join("|")}` : "";
+	return `[${normalizedHead}${suffix}]`;
 }
 
 /**

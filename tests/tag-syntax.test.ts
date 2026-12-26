@@ -45,6 +45,35 @@ describe('tag syntax', () => {
 		expect(() => parseCanonicalTag('[N:Guard|alert->unconscious]')).toThrow(TagSyntaxError);
 	});
 
+	test('rejects counts embedded in canonical names', () => {
+		expect(() => parseCanonicalTag('[N:Bandits×6]')).toThrow(TagSyntaxError);
+		expect(() => parseCanonicalTag('[N:Banditsx6]')).toThrow(TagSyntaxError);
+		expect(() => parseCanonicalTag('[N:Bandits|×6]')).not.toThrow();
+	});
+
+	test('accepts x and × for counts in canonical values', () => {
+		expect(parseCanonicalTag('[N:Bandits|x12]').operations).toEqual([
+			{ kind: 'count-set', value: 12 },
+		]);
+		expect(parseCanonicalTag('[N:Bandits|x+2]').operations).toEqual([
+			{ kind: 'count-adjust', delta: 2 },
+		]);
+		expect(parseCanonicalTag('[N:Bandits|×12]').operations).toEqual([
+			{ kind: 'count-set', value: 12 },
+		]);
+	});
+
+	test('normalizes legacy counts in the name into canonical values', () => {
+		const tag = parseTagForReading('[N:Bandits×6]');
+		expect(tag.name).toBe('Bandits');
+		expect(tag.operations).toEqual([{ kind: 'count-set', value: 6 }]);
+		expect(serializeTagExpression(tag)).toBe('[N:Bandits|×6]');
+
+		expect(normalizeLegacyTag('[N:Banditsx4]')).toBe('[N:Bandits|×4]');
+		expect(normalizeLegacyTag('[N:Bandits×+2]')).toBe('[N:Bandits|×+2]');
+		expect(normalizeLegacyTag('[N:Bandits×6|friendly]')).toBe('[N:Bandits|×6|friendly]');
+	});
+
 	test('reads the documented legacy tag arrow and serializes it canonically', () => {
 		const legacy = '[N:Guard|alert->unconscious]';
 		expect(normalizeLegacyTag(legacy)).toBe('[N:Guard|alert>unconscious]');

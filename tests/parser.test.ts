@@ -86,6 +86,19 @@ describe('NotationParser', () => {
 		expect(result.threads.has('Unknown')).toBe(false);
 	});
 
+	test('reads legacy counts in names as count values, not as part of the name', () => {
+		const content = `
+			[N:Bandits×6]
+			[N:Bandits×-2]
+			[N:Mercenarios×4|friendly]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.npcs.has('Bandits×6')).toBe(false);
+		expect(result.npcs.get('Bandits')?.tags).toEqual(['×4']);
+		expect(result.npcs.get('Mercenarios')?.tags).toEqual(['×4', 'friendly']);
+	});
+
 	test('accumulates and removes values on entities', () => {
 		const content = `
 			[N:Jonah|friendly|injured]
