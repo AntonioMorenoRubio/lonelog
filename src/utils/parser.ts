@@ -694,6 +694,7 @@ export class NotationParser {
 		let match;
 		while ((match = roomRegex.exec(content)) !== null) {
 			if (!match[1]) continue;
+			if (match[0]?.startsWith("[#")) continue;
 			const id = match[1].trim();
 			const partsStr = match[3] || "";
 			const parts = partsStr.split("|").map(p => p.trim());
@@ -828,6 +829,7 @@ export class NotationParser {
 		let match;
 		while ((match = invRegex.exec(content)) !== null) {
 			if (!match[1]) continue;
+			if (match[0]?.startsWith("[#")) continue;
 			const namePart = match[1].trim();
 			const detailsPart = match[3] || "";
 
@@ -1228,6 +1230,7 @@ export class NotationParser {
 		let match;
 		while ((match = wealthRegex.exec(content)) !== null) {
 			if (!match[1]) continue;
+			if (match[0]?.startsWith("[#")) continue;
 			const parts = match[1].split("|").map(p => p.trim());
 
 			parts.forEach(part => {

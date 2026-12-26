@@ -351,6 +351,27 @@ describe('NotationParser', () => {
 		expect(result.events.map((event) => event.name)).toEqual(['Bridge Collapse']);
 	});
 
+	test('ignores references when parsing rooms, inventory and wealth', () => {
+		const content = `
+			[R:1|cleared]
+			[#R:1|locked]
+			[#R:2|cleared]
+			[Inv:Torch|3]
+			[#Inv:Torch|5]
+			[#Inv:Rope|2]
+			[Wealth:Kael|Gold 10]
+			[#Wealth:Kael|Gold 99]
+			[#Wealth:Other|Gold 5]
+		`;
+		const result = NotationParser.parse(content);
+
+		expect(result.rooms.get('1')?.status).toEqual(['cleared']);
+		expect(result.rooms.has('2')).toBe(false);
+		expect(result.inventory.get('Torch')?.quantity).toBe('3');
+		expect(result.inventory.has('Rope')).toBe(false);
+		expect(result.wealth.get('Gold')).toBe('10');
+	});
+
 	test('[Inv:Torch|3→2] with unicode arrow updates quantity', () => {
 		const content = '[Inv:Torch|3→2]';
 		const result = NotationParser.parse(content);

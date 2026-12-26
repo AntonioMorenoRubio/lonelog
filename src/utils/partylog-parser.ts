@@ -700,6 +700,7 @@ export class PartylogParser {
 		while ((match = TAG_RE.exec(line)) !== null) {
 			const fullTag = match[0] ?? "";
 			const tagType = match[1] ?? "";
+			if (tagType.startsWith("#")) continue;
 			const payload = fullTag.slice(fullTag.indexOf(":") + 1, -1).trim();
 			const normalized = tagType.replace(/^#/, "").toLowerCase();
 

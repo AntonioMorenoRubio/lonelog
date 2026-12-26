@@ -76,6 +76,21 @@ PC(Kael): "Push harder."
 		expect(parsed.sessions).toHaveLength(1);
 	});
 
+	test('ignores Partylog references without mutating stored state', () => {
+		const content = `
+\`\`\`partylog
+[Party:Gold 150|Rations 10]
+[#Party:Gold-50|-Rations]
+[#Faction:City Watch|+alert]
+\`\`\`
+`;
+		const parsed = PartylogParser.parse(content);
+
+		expect(parsed.partyResources.get("Gold")?.value).toBe("150");
+		expect(parsed.partyResources.get("Rations")?.value).toBe("10");
+		expect(parsed.factions.has("City Watch")).toBe(false);
+	});
+
 	test("parses party resources, factions, goals, quests, loot, advancements, and ooc tags", () => {
 		const content = `
 ## Session 7
