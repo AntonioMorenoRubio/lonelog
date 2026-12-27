@@ -31,6 +31,7 @@ function createPlugin(overrides: Partial<LonelogSettings> = {}): LonelogPlugin {
 	return {
 		settings: {
 			...DEFAULT_SETTINGS,
+			enableGlobalNotation: true,
 			...overrides,
 		},
 	} as unknown as LonelogPlugin;

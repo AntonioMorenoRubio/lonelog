@@ -354,7 +354,7 @@ export class NotationCommands {
 	}
 
 	static insertInventoryTag(editor: Editor, settings: LonelogSettings): void {
-		const text = "[Inv:Name|1]";
+		const text = "[Inv:Name|×1]";
 		const cursor = editor.getCursor();
 		editor.replaceSelection(text);
 
@@ -364,7 +364,7 @@ export class NotationCommands {
 	}
 
 	static insertWealthTag(editor: Editor, settings: LonelogSettings): void {
-		const text = "[Wealth:Gold 0]";
+		const text = "[Wealth:Owner|Gold 0]";
 		const cursor = editor.getCursor();
 		editor.replaceSelection(text);
 

@@ -119,7 +119,7 @@ console.log(dungeon.rooms);
 ### `api.json.resources.content/file`
 
 ```ts
-const resources = api.json.resources.content("[Inv:Rope|1]\n[Wealth:Gold 12|Silver 4]");
+const resources = api.json.resources.content("[Inv:Rope|×1]\n[Wealth:Kael|Gold 12|Silver 4]");
 console.log(resources.inventory, resources.wealth);
 ```
 
@@ -154,6 +154,7 @@ console.log(progress.progress);
 - `listInventory`
 - `getInventoryItem`
 - `listWealth`
+- `listWealthByOwner`
 - `isEnabled`
 - `openView`
 
@@ -364,7 +365,10 @@ api.resources.mutate.moveInventoryItemInContent("", {
   toSlot: "Backpack 2",
   quantity: 3,
 });
+// Emite [Inv:Torch|×3|where:Backpack 2]
 ```
+
+Las escrituras de inventario usan conteos canónicos `×N` y reemplazos con `>`. Las escrituras de riqueza requieren dueño y emiten `[Wealth:Owner|Currency N]`; las etiquetas legacy sin dueño siguen siendo legibles.
 
 ### Dungeon
 

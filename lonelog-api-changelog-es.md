@@ -12,10 +12,18 @@ Este archivo registra la API pública de Lonelog de forma independiente al chang
   - `clock` y `track` requieren `current` y `max`; `timer` requiere `current`. Si faltan campos se lanza `LonelogApiError` con `INVALID_INPUT`.
 - `partylog.mutate.upsertThreadInContent/File` ahora emite transiciones canónicas `[Thread:Name|Old>New]` al actualizar un Thread existente. Los Threads nuevos, los Threads sin estado anterior y los estados sin cambios emiten `[Thread:Name|State]`.
 - Los resultados y eventos de mutación de Progress y Partylog exponen el tag canónico emitido.
+- Las lecturas y escrituras de Resource Tracking siguen Lonelog 1.7.0 + Resource Tracking 1.2.0:
+  - Los conteos de inventario usan `×N`, `×+N`, `×-N` y `×old>new`; los deltas se serializan como `[Inv:Name|×-1]`.
+  - Las actualizaciones de propiedades usan `+valor`, `-valor` y `old>valor` (nunca `->` dentro de etiquetas).
+  - `contains`, `owner` y `where` usan semántica canónica de categorías; mover contenedores emite `where:` en lugar de pares legacy de slots.
+  - La riqueza se mantiene por dueño con `[Wealth:Owner|Currency N]`; `wealthTag` requiere dueño, mientras `upsertWealthInContent/File` puede inferir el dueño existente cuando no hay ambigüedad.
+  - Las entradas de `listWealth` incluyen `owner` cuando existe; `listWealthByOwner` expone las carteras agrupadas.
+  - `[Party:Name|Currency N]` de Partylog mantiene recursos con dueño, mientras `[Party:Currency N]` sigue siendo legible.
 
 ### Compatibilidad
-- La API pública sigue en v1. No hay cambios rompedores en la entrada: las llamadas existentes a `kind: "event"` con `current`/`max` siguen siendo válidas y `current` es opcional para declaraciones de evento.
-- Las etiquetas legacy siguen siendo legibles en las notas del usuario; los helpers de escritura solo emiten notación canónica.
+- La API pública sigue en v1. Las etiquetas legacy de inventario, riqueza y party siguen siendo legibles; los helpers de escritura solo emiten notación canónica.
+- `resources.serialize.wealthTag` ahora requiere `owner` para no emitir una etiqueta legacy sin dueño.
+- Las llamadas existentes a `kind: "event"` con `current`/`max` siguen siendo válidas y `current` es opcional para declaraciones de evento.
 
 ## v1.6.1
 

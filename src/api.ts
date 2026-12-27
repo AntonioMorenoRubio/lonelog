@@ -239,14 +239,17 @@ export interface LonelogApi {
 		parseContent(content: string): {
 			inventory: ParsedElements["inventory"];
 			wealth: ParsedElements["wealth"];
+			wealthByOwner: ParsedElements["wealthByOwner"];
 		};
 		parseFile(file: TFile): Promise<{
 			inventory: ParsedElements["inventory"];
 			wealth: ParsedElements["wealth"];
+			wealthByOwner: ParsedElements["wealthByOwner"];
 		}>;
 		listInventory(content: string): ParsedItem[];
 		getInventoryItem(content: string, name: string): ParsedItem | null;
-		listWealth(content: string): Array<{ currency: string; amount: string }>;
+		listWealth(content: string): Array<{ currency: string; amount: string; owner?: string }>;
+		listWealthByOwner(content: string): Array<{ owner: string; currencies: Array<{ currency: string; amount: string }> }>;
 		isEnabled(): boolean;
 		openView(): Promise<void>;
 		serialize: {
@@ -495,7 +498,7 @@ export interface LonelogApiLonelogJsonDocument {
 	pcs: ParsedElements["pcs"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	rooms: ParsedElements["rooms"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	inventory: ParsedElements["inventory"] extends Map<unknown, infer TValue> ? TValue[] : never;
-	wealth: Array<{ currency: string; amount: string }>;
+	wealth: Array<{ currency: string; amount: string; owner?: string }>;
 	progress: ParsedProgress[];
 	sessions: ParsedElements["sessions"];
 	combat: Array<{
@@ -523,7 +526,7 @@ export interface LonelogApiPartylogJsonDocument {
 	threads: PartylogParsedDocument["threads"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	rooms: PartylogParsedDocument["rooms"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	inventory: PartylogParsedDocument["inventory"] extends Map<unknown, infer TValue> ? TValue[] : never;
-	wealth: Array<{ currency: string; amount: string }>;
+	wealth: Array<{ currency: string; amount: string; owner?: string }>;
 	progress: PartylogParsedDocument["progress"];
 	combat: LonelogApiLonelogJsonDocument["combat"];
 	timeline: PartylogParsedDocument["timeline"];
@@ -552,7 +555,7 @@ export interface LonelogApiDungeonJsonDocument {
 
 export interface LonelogApiResourcesJsonDocument {
 	inventory: ParsedItem[];
-	wealth: Array<{ currency: string; amount: string }>;
+	wealth: Array<{ currency: string; amount: string; owner?: string }>;
 }
 
 export interface LonelogApiCombatJsonDocument {
@@ -613,10 +616,12 @@ export interface LonelogApiInventoryMoveInput {
 }
 
 export interface LonelogApiWealthTagInput {
+	owner: string;
 	currencies: Record<string, string | number>;
 }
 
 export interface LonelogApiWealthCurrencyInput {
+	owner?: string;
 	currency: string;
 	amount: string | number;
 }
@@ -923,35 +928,41 @@ function upsertProgressInContent(content: string, input: LonelogApiProgressTagIn
 	};
 }
 
-function serializeInventoryTag(input: LonelogApiInventoryTagInput): string {
-	if (input.slotParent) {
-		const slotQuantity = input.quantity === undefined ? "" : Number(input.quantity) > 1 ? `×${String(input.quantity)}` : "";
-		const slotItem = `${input.name}${slotQuantity}`;
-		const parts = [`[Inv:${input.slotParent}|${slotItem}`];
-		for (const property of input.properties ?? []) parts.push(`|${property}`);
-		parts.push("]");
-		return parts.join("");
-	}
+function formatInventoryCount(quantity: string | number): string {
+	const normalized = String(quantity).trim().replace(/^[×x]/, "");
+	return `×${normalized}`;
+}
 
+function serializeInventoryTag(input: LonelogApiInventoryTagInput): string {
 	const parts = [`[Inv:${input.name}`];
-	if (input.quantity !== undefined) parts.push(`|${String(input.quantity)}`);
-	for (const property of input.properties ?? []) parts.push(`|${property}`);
+	if (input.quantity !== undefined && String(input.quantity).trim() !== "") {
+		parts.push(`|${formatInventoryCount(input.quantity)}`);
+	}
+	for (const property of input.properties ?? []) {
+		if (property.trim()) parts.push(`|${property.trim()}`);
+	}
+	if (input.slotParent) {
+		// Legacy input name kept for API compatibility; canonical output uses where:.
+		parts.push(`|where:${input.slotParent}`);
+	}
 	parts.push("]");
 	return parts.join("");
 }
 
 function serializeInventoryDeltaTag(input: LonelogApiInventoryDeltaInput): string {
 	const signedDelta = input.delta >= 0 ? `+${input.delta}` : `${input.delta}`;
-	return `[Inv:${input.name}${signedDelta}]`;
+	return `[Inv:${input.name}|×${signedDelta}]`;
 }
 
 function serializeInventoryPropertyTag(input: LonelogApiInventoryPropertyMutationInput): string {
 	const mutations = [
 		...(input.add ?? []).map((value) => `+${value}`),
 		...(input.remove ?? []).map((value) => `-${value}`),
-		...(input.replace ?? []).map((value) => `${value.from}->${value.to}`),
+		...(input.replace ?? []).map((value) => `${value.from}>${value.to}`),
 	];
-	return `[Inv:${input.name}||${mutations.join("|")}]`;
+	return mutations.length > 0
+		? `[Inv:${input.name}|${mutations.join("|")}]`
+		: `[Inv:${input.name}]`;
 }
 
 function currenciesToRecord(currencies: Map<string, string>): Record<string, string> {
@@ -961,21 +972,59 @@ function currenciesToRecord(currencies: Map<string, string>): Record<string, str
 function serializeWealthTag(input: LonelogApiWealthTagInput): string {
 	const currencyEntries: Array<[string, string | number]> = Object.entries(input.currencies);
 	const entries = currencyEntries.map(([currency, amount]) => `${currency} ${String(amount)}`);
-	return `[Wealth:${entries.join("|")}]`;
+	return `[Wealth:${input.owner}|${entries.join("|")}]`;
+}
+
+function resolveWealthOwner(
+	content: string,
+	requestedOwner: string | undefined
+): string {
+	const trimmed = requestedOwner?.trim();
+	if (trimmed) return trimmed;
+
+	const parsed = NotationParser.parse(content);
+	const owners = Array.from(parsed.wealthByOwner.keys()).filter((owner) => owner.length > 0);
+	if (owners.length === 1 && owners[0]) return owners[0];
+
+	throw new LonelogApiError(
+		LONELOG_API_ERROR_CODES.INVALID_INPUT,
+		"Wealth writes require an owner."
+	);
 }
 
 function upsertWealthInContent(content: string, input: LonelogApiWealthCurrencyInput): LonelogApiMutationResult<string> {
-	const wealthRegex = /\[#?Wealth:[^\]]+\]/g;
-	const lastMatch = findLastMatch(content, wealthRegex);
+	const owner = resolveWealthOwner(content, input.owner);
 	const parsed = NotationParser.parse(content);
-	const nextWealth = new Map(parsed.wealth);
-	nextWealth.set(input.currency, String(input.amount));
+	const existingCurrencies = parsed.wealthByOwner.get(owner)
+		?? (owner && parsed.wealthByOwner.has("") ? parsed.wealthByOwner.get("") : undefined);
+	const nextCurrencies = new Map(existingCurrencies ?? []);
+	nextCurrencies.set(input.currency, String(input.amount));
 
 	const tag = serializeWealthTag({
-		currencies: currenciesToRecord(nextWealth),
+		owner,
+		currencies: currenciesToRecord(nextCurrencies),
 	});
 
-	if (!lastMatch) {
+	const wealthRegex = /\[#?Wealth:[^\]]+\]/g;
+	let lastOwnerMatch: RegExpExecArray | null = null;
+	let lastLegacyMatch: RegExpExecArray | null = null;
+	let match: RegExpExecArray | null;
+	while ((match = wealthRegex.exec(content)) !== null) {
+		const rawTag = match[0];
+		if (!rawTag || rawTag.startsWith("[#")) continue;
+		const inner = /^\[Wealth:([^\]|]+)(?:\|[\s\S]*)?\]$/.exec(rawTag);
+		if (!inner?.[1]) continue;
+		const tagName = inner[1].trim();
+		const isCanonicalOwnerTag = tagName === owner && rawTag.includes("|");
+		if (isCanonicalOwnerTag) {
+			lastOwnerMatch = match;
+		} else if (looksLikeLegacyWealthTag(rawTag)) {
+			lastLegacyMatch = match;
+		}
+	}
+
+	const targetMatch = lastOwnerMatch ?? lastLegacyMatch;
+	if (!targetMatch) {
 		return {
 			content: appendLine(content, tag),
 			value: tag,
@@ -984,7 +1033,7 @@ function upsertWealthInContent(content: string, input: LonelogApiWealthCurrencyI
 		};
 	}
 
-	const nextContent = `${content.slice(0, lastMatch.index)}${tag}${content.slice(lastMatch.index + lastMatch[0].length)}`;
+	const nextContent = `${content.slice(0, targetMatch.index)}${tag}${content.slice(targetMatch.index + targetMatch[0].length)}`;
 	return {
 		content: nextContent,
 		value: tag,
@@ -993,12 +1042,42 @@ function upsertWealthInContent(content: string, input: LonelogApiWealthCurrencyI
 	};
 }
 
+function looksLikeLegacyWealthTag(rawTag: string): boolean {
+	const inner = /^\[Wealth:([\s\S]+)\]$/.exec(rawTag);
+	if (!inner?.[1]) return false;
+	const payload = inner[1];
+	if (!payload.includes("|")) return true;
+	const firstSegment = payload.slice(0, payload.indexOf("|")).trim();
+	return /^(.+?)\s*[+-]\d+(?:\.\d+)?$/.test(firstSegment)
+		|| /^(.+?)\s+-?\d+(?:\.\d+)?$/.test(firstSegment)
+		|| /[>→]/.test(firstSegment);
+}
+
 function mapValuesToArray<TValue>(map: Map<string, TValue>): TValue[] {
 	return Array.from(map.values());
 }
 
-function mapEntriesToKeyValueArray(map: Map<string, string>): Array<{ currency: string; amount: string }> {
-	return Array.from(map.entries()).map(([currency, amount]) => ({ currency, amount }));
+function wealthByOwnerToArray(
+	wealthByOwner: ParsedElements["wealthByOwner"]
+): Array<{ currency: string; amount: string; owner?: string }> {
+	const result: Array<{ currency: string; amount: string; owner?: string }> = [];
+	wealthByOwner.forEach((currencies, owner) => {
+		currencies.forEach((amount, currency) => {
+			const entry: { currency: string; amount: string; owner?: string } = { currency, amount };
+			if (owner) entry.owner = owner;
+			result.push(entry);
+		});
+	});
+	return result;
+}
+
+function wealthByOwnerToGroupedArray(
+	wealthByOwner: ParsedElements["wealthByOwner"]
+): Array<{ owner: string; currencies: Array<{ currency: string; amount: string }> }> {
+	return Array.from(wealthByOwner.entries()).map(([owner, currencies]) => ({
+		owner,
+		currencies: Array.from(currencies.entries()).map(([currency, amount]) => ({ currency, amount })),
+	}));
 }
 
 function serializeCombatEncounters(encounters: ParsedElements["combat"]): LonelogApiLonelogJsonDocument["combat"] {
@@ -1020,7 +1099,7 @@ function toLonelogJson(parsed: ParsedElements): LonelogApiLonelogJsonDocument {
 		pcs: mapValuesToArray(parsed.pcs),
 		rooms: mapValuesToArray(parsed.rooms),
 		inventory: mapValuesToArray(parsed.inventory),
-		wealth: mapEntriesToKeyValueArray(parsed.wealth),
+		wealth: wealthByOwnerToArray(parsed.wealthByOwner),
 		progress: parsed.progress,
 		sessions: parsed.sessions,
 		combat: serializeCombatEncounters(parsed.combat),
@@ -1038,7 +1117,7 @@ function toPartylogJson(parsed: PartylogParsedDocument): LonelogApiPartylogJsonD
 		threads: mapValuesToArray(parsed.threads),
 		rooms: mapValuesToArray(parsed.rooms),
 		inventory: mapValuesToArray(parsed.inventory),
-		wealth: mapEntriesToKeyValueArray(parsed.wealth),
+		wealth: wealthByOwnerToArray(parsed.wealthByOwner),
 		progress: parsed.progress,
 		combat: serializeCombatEncounters(parsed.combat),
 		timeline: parsed.timeline,
@@ -1071,7 +1150,7 @@ function toDungeonJson(parsed: ParsedElements): LonelogApiDungeonJsonDocument {
 function toResourcesJson(parsed: ParsedElements): LonelogApiResourcesJsonDocument {
 	return {
 		inventory: mapValuesToArray(parsed.inventory),
-		wealth: mapEntriesToKeyValueArray(parsed.wealth),
+		wealth: wealthByOwnerToArray(parsed.wealthByOwner),
 	};
 }
 
@@ -1405,7 +1484,7 @@ function appendRawPartylogLineToContent(content: string, line: string): LonelogA
 function serializePartylogTag(input: LonelogApiPartylogTagInput): string {
 	switch (input.type) {
 		case "party":
-			return `[Party:${(input.entries ?? []).join("|")}]`;
+			return `[Party:${[input.name, ...(input.entries ?? [])].filter(Boolean).join("|")}]`;
 		case "faction": {
 			const parts = [input.name ?? ""];
 			if (input.tier) parts.push(`tier:${input.tier}`);
@@ -1800,22 +1879,26 @@ export function createLonelogApi(host: LonelogApiHost): {
 			parseContent(content: string): {
 				inventory: ParsedElements["inventory"];
 				wealth: ParsedElements["wealth"];
+				wealthByOwner: ParsedElements["wealthByOwner"];
 			} {
 				const parsed = NotationParser.parse(content);
 				return {
 					inventory: parsed.inventory,
 					wealth: parsed.wealth,
+					wealthByOwner: parsed.wealthByOwner,
 				};
 			},
 			async parseFile(file: TFile): Promise<{
 				inventory: ParsedElements["inventory"];
 				wealth: ParsedElements["wealth"];
+				wealthByOwner: ParsedElements["wealthByOwner"];
 			}> {
 				const content = await readMarkdownFile(host, file);
 				const parsed = NotationParser.parse(content);
 				return {
 					inventory: parsed.inventory,
 					wealth: parsed.wealth,
+					wealthByOwner: parsed.wealthByOwner,
 				};
 			},
 			listInventory(content: string): ParsedItem[] {
@@ -1824,11 +1907,11 @@ export function createLonelogApi(host: LonelogApiHost): {
 			getInventoryItem(content: string, name: string): ParsedItem | null {
 				return NotationParser.parse(content).inventory.get(name) ?? null;
 			},
-			listWealth(content: string): Array<{ currency: string; amount: string }> {
-				return Array.from(NotationParser.parse(content).wealth.entries()).map(([currency, amount]) => ({
-					currency,
-					amount,
-				}));
+			listWealth(content: string): Array<{ currency: string; amount: string; owner?: string }> {
+				return wealthByOwnerToArray(NotationParser.parse(content).wealthByOwner);
+			},
+			listWealthByOwner(content: string): Array<{ owner: string; currencies: Array<{ currency: string; amount: string }> }> {
+				return wealthByOwnerToGroupedArray(NotationParser.parse(content).wealthByOwner);
 			},
 			isEnabled(): boolean {
 				return host.settings.enableResourceAddon;
@@ -1968,12 +2051,10 @@ export function createLonelogApi(host: LonelogApiHost): {
 				moveInventoryItemInContent(content: string, input: LonelogApiInventoryMoveInput): LonelogApiMutationResult<string> {
 					const destinationTag = serializeInventoryTag({
 						name: input.name,
-						quantity: input.quantity ?? 1,
-						properties: input.properties,
-						slotParent: input.toSlot,
+						quantity: input.quantity,
+						properties: [...(input.properties ?? []), `where:${input.toSlot}`],
 					});
-					const removalTag = `[Inv:${input.fromSlot}|-${input.name}]`;
-					const block = `${removalTag}\n${destinationTag}`;
+					const block = destinationTag;
 					const result = {
 						content: appendLine(content, block),
 						value: block,

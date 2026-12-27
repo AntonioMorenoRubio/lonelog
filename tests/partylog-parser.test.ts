@@ -210,4 +210,18 @@ d: 18≥15 [Adv: Flanking, -Wounded] -> S
 		expect(diceEntry?.dice?.resultCode).toBe("S");
 		expect(parsed.authorityWarnings).toHaveLength(1);
 	});
+
+	test("keeps canonical Party resources separated by owner and accepts legacy ownerless tags", () => {
+		const content = `
+\`\`\`partylog
+[Party:Crew|Gold 150|Rations 10]
+[Party:Gold 20]
+\`\`\`
+`;
+		const parsed = PartylogParser.parse(content);
+
+		expect(parsed.partyResources.get("Crew:Gold")?.value).toBe("150");
+		expect(parsed.partyResources.get("Crew:Rations")?.value).toBe("10");
+		expect(parsed.partyResources.get("Gold")?.value).toBe("20");
+	});
 });

@@ -4,7 +4,7 @@
  */
 
 import { ItemView, TFile, WorkspaceLeaf, debounce } from "obsidian";
-import { NotationParser, ParsedElements, ParsedEntity, partitionArchivedEntities } from "../utils/parser";
+import { NotationParser, ParsedElements, ParsedEntity, ParsedItem, partitionArchivedEntities } from "../utils/parser";
 import { t } from "../i18n/i18n";
 import LonelogPlugin from "../main";
 import { getParserOptions, subscribeToSettingsChange } from "../settings";
@@ -268,7 +268,7 @@ export class DashboardView extends ItemView {
 		if (!this.plugin.settings.enableResourceAddon) return;
 		if (!this.elements) return;
 		
-		const hasWealth = this.elements.wealth.size > 0;
+		const hasWealth = this.elements.wealthByOwner.size > 0;
 		const hasInv = this.elements.inventory.size > 0;
 		
 		if (!hasWealth && !hasInv) return;
@@ -276,37 +276,118 @@ export class DashboardView extends ItemView {
 		const section = container.createDiv({ cls: "ll-dashboard-section" });
 		section.createEl("h2", { text: t("views.resources-header") });
 
-		// Render Wealth
+		// Render Wealth — one card per owner
 		if (hasWealth) {
-			const wealthContainer = section.createDiv({ cls: "ll-wealth-container" });
-			this.elements.wealth.forEach((value, currency) => {
-				const item = wealthContainer.createDiv({ cls: "ll-wealth-item" });
-				item.createSpan({ text: currency, cls: "ll-wealth-label" });
-				item.createSpan({ text: value, cls: "ll-wealth-value" });
+			const wealthCards = section.createDiv({ cls: "ll-wealth-cards" });
+			this.elements.wealthByOwner.forEach((currencies, owner) => {
+				const card = wealthCards.createDiv({ cls: "ll-wealth-card" });
+				card.createDiv({ text: owner || t("views.wealth-unowned"), cls: "ll-wealth-owner" });
+				const items = card.createDiv({ cls: "ll-wealth-items" });
+				currencies.forEach((value, currency) => {
+					const item = items.createDiv({ cls: "ll-wealth-item" });
+					item.createSpan({ text: currency, cls: "ll-wealth-label" });
+					item.createSpan({ text: value, cls: "ll-wealth-value" });
+				});
 			});
 		}
 
 		// Render Inventory
 		if (hasInv) {
 			const grid = section.createDiv({ cls: "ll-resource-grid" });
+			const legacyContainers = new Map<string, ParsedItem>();
+			const legacyChildren = new Map<string, ParsedItem[]>();
+			const whereGroups = new Map<string, ParsedItem[]>();
+			const standalone = new Map<string, ParsedItem>();
+
 			this.elements.inventory.forEach(item => {
-				const card = grid.createDiv({ cls: "ll-resource-card" });
-				
+				if (item.isContainer) {
+					legacyContainers.set(item.name, item);
+				} else if (item.slotParent) {
+					const list = legacyChildren.get(item.slotParent) ?? [];
+					list.push(item);
+					legacyChildren.set(item.slotParent, list);
+				} else if (item.where) {
+					const list = whereGroups.get(item.where) ?? [];
+					list.push(item);
+					whereGroups.set(item.where, list);
+				} else {
+					standalone.set(item.name, item);
+				}
+			});
+
+			const containerNames = new Set<string>([
+				...legacyContainers.keys(),
+				...whereGroups.keys(),
+				...legacyChildren.keys(),
+			]);
+
+			const renderItemCard = (parent: HTMLElement, item: ParsedItem, isChild = false) => {
+				const card = parent.createDiv({
+					cls: isChild ? "ll-resource-card ll-resource-child" : "ll-resource-card",
+				});
 				const main = card.createDiv({ cls: "ll-resource-main" });
 				const info = main.createDiv({ cls: "ll-resource-info" });
 				info.createDiv({ text: item.name, cls: "ll-resource-name" });
-				
-				if (item.properties.length > 0) {
+
+				const visibleProperties = item.properties.filter(
+					(property) => !/^where\s*:/i.test(property.trim())
+				);
+				if (visibleProperties.length > 0) {
 					const propsEl = info.createDiv({ cls: "ll-resource-props" });
-					item.properties.forEach(p => propsEl.createSpan({ text: p }));
+					visibleProperties.forEach(p => propsEl.createSpan({ text: p }));
 				}
-				
+
 				if (item.quantity) {
 					const qtyEl = main.createDiv({ cls: "ll-resource-qty" });
-					qtyEl.setText(item.quantity);
+					qtyEl.setText(/^\d+$/.test(item.quantity) ? `×${item.quantity}` : item.quantity);
 				}
 
 				card.addEventListener("click", () => this.jumpToLine(item.lastMention));
+			};
+
+			standalone.forEach((item, name) => {
+				if (containerNames.has(name)) return;
+				renderItemCard(grid, item);
+			});
+
+			containerNames.forEach((name) => {
+				const containerItem = legacyContainers.get(name) ?? standalone.get(name);
+				const children = [
+					...(legacyChildren.get(name) ?? []),
+					...(whereGroups.get(name) ?? []),
+				];
+				const details = grid.createEl("details", {
+					cls: "ll-slot-section ll-container-section",
+					attr: { open: "" },
+				});
+				const summary = details.createEl("summary", { cls: "ll-slot-header" });
+				const nameEl = summary.createSpan({ text: name, cls: "ll-slot-name" });
+				if (containerItem) {
+					nameEl.classList.add("is-clickable");
+					nameEl.addEventListener("click", (event) => {
+						event.preventDefault();
+						event.stopPropagation();
+						this.jumpToLine(containerItem.lastMention);
+					});
+					if (containerItem.quantity) {
+						const qtyEl = summary.createSpan({
+							text: /^\d+$/.test(containerItem.quantity) ? `×${containerItem.quantity}` : containerItem.quantity,
+							cls: "ll-resource-qty",
+						});
+						nameEl.after(qtyEl);
+					}
+				}
+
+				if (children.length === 0) {
+					const emptyLabel = containerItem?.slotState === "occupied"
+						? t("views.slot-occupied")
+						: containerItem?.slotState === "empty"
+							? t("views.slot-empty")
+							: "—";
+					details.createDiv({ text: emptyLabel, cls: "ll-slot-empty" });
+				} else {
+					children.forEach((child) => renderItemCard(details, child, true));
+				}
 			});
 		}
 	}

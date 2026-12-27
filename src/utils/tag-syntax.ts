@@ -389,13 +389,133 @@ function replaceTag(tags: string[], from: string, to: string): void {
 	const toTrimmed = to.trim();
 	if (!toTrimmed) return;
 
-	const index = tags.findIndex((tag) => tag.trim() === fromTrimmed);
-	if (index >= 0) {
-		tags[index] = toTrimmed;
+	if (fromTrimmed.includes(":") && replaceCategoryEntry(tags, fromTrimmed, toTrimmed)) {
 		return;
 	}
 
+	const index = tags.findIndex((tag) => tag.trim() === fromTrimmed);
+	if (index >= 0) {
+		tags[index] = preserveTrailingValue(fromTrimmed, toTrimmed) ?? toTrimmed;
+		return;
+	}
+
+	const replacedNumber = replaceNumberValue(tags, fromTrimmed, toTrimmed);
+	if (replacedNumber) return;
+
+	if (replaceCategoryEntry(tags, fromTrimmed, toTrimmed)) return;
+
 	upsertTag(tags, toTrimmed);
+}
+
+function preserveTrailingValue(from: string, to: string): string | undefined {
+	const toTrimmed = to.trim();
+	if (/\s/.test(toTrimmed)) return undefined;
+	const match = /^(.+?)\s+(\S+)$/.exec(from.trim());
+	if (!match?.[1] || !match[2]) return undefined;
+
+	const trailing = match[2];
+	const diceRe = /^d(?:\d+|%|F(?:\.1|\.2)?)$/i;
+	const numberRe = /^[+-]?\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?$/;
+	const sameKind = (diceRe.test(trailing) && diceRe.test(toTrimmed))
+		|| (numberRe.test(trailing) && numberRe.test(toTrimmed));
+	if (!sameKind) return undefined;
+
+	return `${match[1]} ${toTrimmed}`;
+}
+
+function replaceNumberValue(tags: string[], from: string, to: string): boolean {
+	const fromInfo = parseTagNumber(from);
+	if (!fromInfo) return false;
+
+	const index = tags.findIndex((tag) => {
+		const info = numberInfo(tag);
+		return info !== null
+			&& info.name.toLowerCase() === fromInfo.name.toLowerCase()
+			&& info.value === fromInfo.value;
+	});
+	if (index < 0) return false;
+
+	const existing = numberInfo(tags[index] ?? "");
+	if (!existing) return false;
+
+	const toInfo = parseTagNumber(to);
+	const standaloneNumber = parseStandaloneNumber(to);
+	const nextValue = toInfo?.value ?? standaloneNumber;
+	if (nextValue === undefined) return false;
+
+	const nextMax = toInfo?.max ?? existing.max;
+	tags[index] = formatNumberTag(
+		existing.name,
+		existing.spacing,
+		nextValue,
+		nextMax
+	);
+	return true;
+}
+
+function parseTagNumber(value: string): { name: string; value: number; max?: number } | null {
+	const match = /^(.+?)(\s+)(-?\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?$/.exec(value.trim());
+	if (!match?.[1] || !match[3]) return null;
+
+	const max = match[4] !== undefined ? Number(match[4]) : undefined;
+	if (max !== undefined && !Number.isFinite(max)) return null;
+
+	return {
+		name: match[1].trim(),
+		value: Number(match[3]),
+		max,
+	};
+}
+
+function parseStandaloneNumber(value: string): number | undefined {
+	const trimmed = value.trim().replace(/^[×x]/, "");
+	if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return undefined;
+	const parsed = Number(trimmed);
+	return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function replaceCategoryEntry(tags: string[], from: string, to: string): boolean {
+	const fromColon = from.indexOf(":");
+	if (fromColon <= 0) return false;
+
+	const category = from.slice(0, fromColon).trim();
+	const oldValue = from.slice(fromColon + 1).trim();
+	if (!category || !oldValue) return false;
+
+	const indices = categoryIndices(tags, category);
+	if (indices.length === 0) return false;
+
+	const values = indices.flatMap((index) => {
+		const tag = tags[index];
+		if (tag === undefined) return [];
+		const colonIndex = tag.indexOf(":");
+		return tag
+			.slice(colonIndex + 1)
+			.split(",")
+			.map((part) => part.trim())
+			.filter(Boolean);
+	});
+	const entryIndex = values.findIndex((value) => value === oldValue);
+	if (entryIndex < 0) return false;
+
+	const toColon = to.indexOf(":");
+	if (toColon > 0) {
+		const nextCategory = to.slice(0, toColon).trim();
+		const nextValue = to.slice(toColon + 1).trim();
+		if (nextCategory && nextCategory.toLowerCase() !== category.toLowerCase()) {
+			values.splice(entryIndex, 1);
+			setCategory(tags, category, values);
+			updateCategory(tags, nextCategory, [nextValue], true);
+			return true;
+		}
+		const sameCategoryValue = to.slice(toColon + 1).trim();
+		if (sameCategoryValue) values[entryIndex] = sameCategoryValue;
+	} else {
+		values[entryIndex] = to;
+	}
+
+	setCategory(tags, category, values);
+	return true;
 }
 
 function categoryIndices(tags: string[], category: string): number[] {
@@ -467,16 +587,40 @@ function updateCategory(
 	setCategory(tags, category, current);
 }
 
-function numberInfo(tag: string): { name: string; value: number; prefix: string; spacing: string } | null {
-	const match = /^(.+?)(\s+)(-?\d+(?:\.\d+)?)$/.exec(tag.trim());
+interface NumberTagInfo {
+	name: string;
+	value: number;
+	max?: number;
+	prefix: string;
+	spacing: string;
+}
+
+function numberInfo(tag: string): NumberTagInfo | null {
+	const match = /^(.+?)(\s+)(-?\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?$/.exec(tag.trim());
 	if (!match?.[1] || !match[3]) return null;
+
+	const max = match[4] !== undefined ? Number(match[4]) : undefined;
+	if (max !== undefined && !Number.isFinite(max)) return null;
 
 	return {
 		name: match[1].trim(),
 		value: Number(match[3]),
+		max,
 		prefix: match[1],
 		spacing: match[2] ?? " ",
 	};
+}
+
+function formatNumberTag(
+	prefix: string,
+	spacing: string,
+	value: number,
+	max: number | undefined
+): string {
+	const renderedValue = max !== undefined
+		? `${Math.max(0, Math.min(max, value))}/${max}`
+		: `${value}`;
+	return `${prefix}${spacing}${renderedValue}`;
 }
 
 function findNumberIndex(tags: string[], name: string): number {
@@ -489,7 +633,7 @@ function setNumber(tags: string[], name: string, value: number): void {
 	if (index >= 0) {
 		const info = numberInfo(tags[index] ?? "");
 		if (info) {
-			tags[index] = `${info.prefix}${info.spacing}${value}`;
+			tags[index] = formatNumberTag(info.prefix, info.spacing, value, info.max);
 			return;
 		}
 	}
@@ -501,7 +645,12 @@ function adjustNumber(tags: string[], name: string, delta: number): void {
 	if (index >= 0) {
 		const info = numberInfo(tags[index] ?? "");
 		if (info) {
-			tags[index] = `${info.prefix}${info.spacing}${info.value + delta}`;
+			tags[index] = formatNumberTag(
+				info.prefix,
+				info.spacing,
+				info.value + delta,
+				info.max
+			);
 			return;
 		}
 	}

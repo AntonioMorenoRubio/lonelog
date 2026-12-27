@@ -9,12 +9,21 @@ import {
 	parseTagForReading,
 } from "./tag-syntax";
 import { parseProgressTag } from "./progress-syntax";
+import {
+	applyInventoryTag,
+	getInventoryCategoryValue,
+	getInventoryCharges,
+	hasInventoryProperty,
+	parseInventoryTag,
+} from "./inventory-syntax";
+import { parseWealthTags } from "./wealth-syntax";
 
 
 /**
  * Optional parser behavior overrides driven by user settings.
  */
 export interface ParserOptions {
+	enableGlobalNotation?: boolean;
 	enableCustomSessionSceneRules?: boolean;
 	customSessionPattern?: string;
 	customScenePattern?: string;
@@ -349,6 +358,15 @@ export interface ParsedItem {
 	lastMention: number;
 	slotParent?: string;
 	isContainer: boolean;
+	slotNumber?: number;
+	slotState?: "empty" | "occupied" | "item";
+	owner?: string;
+	where?: string;
+	depleted?: boolean;
+	charges?: {
+		current: number;
+		max: number;
+	};
 }
 
 export interface ParsedWealth {
@@ -387,11 +405,34 @@ export interface ParsedElements {
 	pcs: Map<string, ParsedEntity>;
 	rooms: Map<string, ParsedRoom>;
 	inventory: Map<string, ParsedItem>;
-	wealth: Map<string, string>; // Global/current wealth state
+	wealth: Map<string, string>; // Legacy flattened/current wealth state
+	wealthByOwner: Map<string, Map<string, string>>; // Owner -> currency -> amount ("" = legacy ownerless)
 	progress: ParsedProgress[];
 	events: ParsedEventDeclaration[];
 	sessions: ParsedSession[];
 	combat: ParsedCombatEncounter[];
+}
+
+/**
+ * Blank out lines outside ```lonelog / ```partylog fences while preserving line
+ * numbers for editor navigation. Used when global notation is disabled.
+ */
+function scopeContentToLonelogBlocks(content: string): string {
+	const lines = content.split("\n");
+	let inBlock = false;
+
+	return lines.map((line) => {
+		const trimmed = line.trimStart();
+		if (!inBlock && /^`{3,}(?:lonelog|partylog)(?:\s|$)/.test(trimmed)) {
+			inBlock = true;
+			return "";
+		}
+		if (inBlock && /^`{3,}\s*$/.test(trimmed)) {
+			inBlock = false;
+			return "";
+		}
+		return inBlock ? line : "";
+	}).join("\n");
 }
 
 export class NotationParser {
@@ -410,8 +451,9 @@ export class NotationParser {
 		const customSessionScene = Boolean(options.enableCustomSessionSceneRules);
 		const parseSceneDates = Boolean(options.parseSceneDates);
 		const npcArchiving = Boolean(options.enableNpcArchiving);
+		const globalNotation = options.enableGlobalNotation;
 
-		if (!customSessionScene && !parseSceneDates && !npcArchiving) {
+		if (!customSessionScene && !parseSceneDates && !npcArchiving && globalNotation === undefined) {
 			return "";
 		}
 
@@ -422,6 +464,7 @@ export class NotationParser {
 			parseSceneDates,
 			npcArchiving,
 			npcArchiving ? (options.npcArchiveTags ?? "") : "",
+			globalNotation ?? null,
 		]);
 	}
 
@@ -437,20 +480,26 @@ export class NotationParser {
 			return this.cache.result;
 		}
 
-		const npcs = this.parseNPCs(content, options);
-		const locations = this.parseLocations(content);
-		const sessions = this.parseSessions(content, options);
-		const events = this.parseEvents(content, sessions);
-		const threads = this.parseThreads(content);
-		const pcs = this.parsePCs(content);
-		const rooms = this.parseRooms(content);
-		const progress = this.parseProgress(content);
-		const combat = this.parseCombatEncounters(content);
-		const inventory = this.parseInventory(content);
-		const wealth = this.parseWealth(content);
+		const scopedContent = options?.enableGlobalNotation === false
+			? scopeContentToLonelogBlocks(content)
+			: content;
+
+		const npcs = this.parseNPCs(scopedContent, options);
+		const locations = this.parseLocations(scopedContent);
+		const sessions = this.parseSessions(scopedContent, options);
+		const events = this.parseEvents(scopedContent, sessions);
+		const threads = this.parseThreads(scopedContent);
+		const pcs = this.parsePCs(scopedContent);
+		const rooms = this.parseRooms(scopedContent);
+		const progress = this.parseProgress(scopedContent);
+		const combat = this.parseCombatEncounters(scopedContent);
+		const inventory = this.parseInventory(scopedContent);
+		const parsedWealth = parseWealthTags(scopedContent);
+		const wealth = parsedWealth.wealth;
+		const wealthByOwner = parsedWealth.wealthByOwner;
 
 		const result: ParsedElements = {
-			npcs, locations, events, threads, pcs, rooms, progress, sessions, combat, inventory, wealth
+			npcs, locations, events, threads, pcs, rooms, progress, sessions, combat, inventory, wealth, wealthByOwner
 		};
 
 		// Update cache
@@ -819,115 +868,126 @@ export class NotationParser {
 	}
 
 	/**
-	 * Parse Inventory tags: [Inv:Item|qty|props]
-	 * Supports deltas: [Inv:Item-1], [Inv:Item|3->2], etc.
+	 * Parse Inventory tags: [Inv:Item|×count|props].
+	 * Legacy forms ([Inv:Torch-1], positional quantities) are normalized for
+	 * reading only; canonical values are classified by shape.
 	 */
 	private static parseInventory(content: string): Map<string, ParsedItem> {
-		const invRegex = /\[#?Inv:([^\]|]+)(\|([^\]]*))?\]/g;
+		const invRegex = /\[#?Inv:[^\]]*\]/g;
 		const inventory = new Map<string, ParsedItem>();
 
 		let match;
 		while ((match = invRegex.exec(content)) !== null) {
-			if (!match[1]) continue;
-			if (match[0]?.startsWith("[#")) continue;
-			const namePart = match[1].trim();
-			const detailsPart = match[3] || "";
+			const rawTag = match[0];
+			if (!rawTag || rawTag.startsWith("[#")) continue;
 
-			// Handle shorthand deltas like [Inv:Torch-1] in the name field
-			let name = namePart;
-			let quantity = "";
-
-			const deltaMatch = namePart.match(/^(.+?)\s*([+-]\d+)$/);
-			if (deltaMatch && deltaMatch[1]) {
-				name = deltaMatch[1].trim();
-				quantity = deltaMatch[2] || ""; // e.g. "-1"
-			} else {
-				const bundleMatch = this.parseInventoryBundleName(namePart);
-				if (bundleMatch) {
-					name = bundleMatch.name;
-					quantity = bundleMatch.quantity;
-				}
-			}
-
-			const parts = detailsPart.split("|").map(p => p.trim());
 			const lineNum = this.getLineNumber(content, match.index);
+			const innerMatch = /^\[Inv:([\s\S]*)\]$/.exec(rawTag);
+			if (!innerMatch?.[1]) continue;
+			const payload = innerMatch[1];
+			const firstPipe = payload.indexOf("|");
+			const rawName = (firstPipe === -1 ? payload : payload.slice(0, firstPipe)).trim();
+			const detailsPart = firstPipe === -1 ? "" : payload.slice(firstPipe + 1);
+			const parts = detailsPart.split("|").map((part) => part.trim());
 
-			if (this.parseInventorySlot(inventory, name, parts, lineNum)) continue;
+			const firstPart = parts[0]?.trim() ?? "";
+			const startsWithCanonicalCount = /^(?:×|x)\s*(?:\d+|[+-]\d+)$/i.test(firstPart)
+				|| /^(?:×|x)?\d+\s*(?:>|→)\s*(?:×|x)?\d+$/.test(firstPart);
 
-			if (parts[0] && !deltaMatch) {
-				quantity = parts[0].replace(/→/g, "->");;
-			}
-			const properties = parts.slice(1).filter(p => p);
+			// Preserve historical slot/container behavior for old logs, but never
+			// intercept canonical tags whose first value is a count.
+			if (!startsWithCanonicalCount && this.parseInventorySlot(inventory, rawName, parts, lineNum)) continue;
 
-			if (quantity.match(/^[+-]\d+$/)) {
-				const handled = this.applyInventoryDelta(inventory, name, parseInt(quantity), lineNum);
-				if (handled) {
-					if (properties.length > 0) {
-						this.applyInventoryPropertyUpdates(inventory, name, properties);
-					}
-					continue;
-				}
-			}
+			const reading = parseInventoryTag(rawTag);
+			if (!reading || reading.reference) continue;
+			const name = reading.name;
 
-			if (quantity.match(/^\d+$/) || quantity === "depleted") {
-				const handled = this.applyInventoryAbsoluteQuantity(inventory, name, quantity, lineNum);
-				if (handled) {
-					if (properties.length > 0) {
-						this.applyInventoryPropertyUpdates(inventory, name, properties);
-					}
-					continue;
-				}
-			}
-
-			if (inventory.has(name)) {
-				const existing = inventory.get(name)!;
-				existing.mentions.push(lineNum);
-				existing.lastMention = lineNum;
-
-				// Update quantity
-				if (quantity.includes("->")) {
-					existing.quantity = quantity.split("->").pop()?.trim() || existing.quantity;
-				} else if (quantity.match(/^[+-]\d+$/)) {
-					// Delta update if existing is numeric
-					const currentVal = parseInt(existing.quantity);
-					if (!isNaN(currentVal)) {
-						existing.quantity = (currentVal + parseInt(quantity)).toString();
-					} else {
-						existing.quantity = quantity;
-					}
-				} else if (quantity) {
-					existing.quantity = quantity;
-				}
-
-				// Merge properties
-				existing.properties = this.mergeEntityTags(existing.properties, properties);
-			} else {
-				inventory.set(name, {
+			let existing = inventory.get(name);
+			if (!existing) {
+				existing = {
 					name,
-					quantity: quantity.includes("->") ? quantity.split("->").pop()?.trim() || "" : quantity,
-					properties,
-					mentions: [lineNum],
+					quantity: "",
+					properties: [],
+					mentions: [],
 					firstMention: lineNum,
 					lastMention: lineNum,
-					isContainer: false
-				});
+					isContainer: false,
+				};
+				inventory.set(name, existing);
 			}
+
+			const state = {
+				quantity: existing.quantity,
+				properties: existing.properties,
+			};
+			if (!applyInventoryTag(state, reading)) continue;
+
+			existing.quantity = state.quantity;
+			existing.properties = state.properties;
+			existing.mentions.push(lineNum);
+			existing.lastMention = lineNum;
+			this.syncInventoryDerivedFields(existing);
 		}
 
+		this.reconcileSlotStates(inventory);
 		return inventory;
+	}
+
+	private static syncInventoryDerivedFields(item: ParsedItem): void {
+		const owner = getInventoryCategoryValue(item.properties, "owner");
+		const where = getInventoryCategoryValue(item.properties, "where");
+		item.owner = owner;
+		item.where = where;
+		item.depleted = hasInventoryProperty(item.properties, "depleted");
+		item.charges = getInventoryCharges(item.properties);
+		if (item.slotParent && item.slotParent !== where) {
+			delete item.slotParent;
+		}
+	}
+
+	private static reconcileSlotStates(inventory: Map<string, ParsedItem>): void {
+		const childrenByContainer = new Map<string, Set<string>>();
+		inventory.forEach((item) => {
+			if (item.isContainer) return;
+			const targets = new Set<string>();
+			if (item.slotParent) targets.add(item.slotParent);
+			if (item.where) targets.add(item.where);
+			targets.forEach((target) => {
+				if (target === item.name) return;
+				const children = childrenByContainer.get(target) ?? new Set<string>();
+				children.add(item.name);
+				childrenByContainer.set(target, children);
+			});
+		});
+
+		inventory.forEach((item) => {
+			if (!item.isContainer) return;
+			const childCount = childrenByContainer.get(item.name)?.size ?? 0;
+			if (childCount > 0) {
+				item.slotState = "item";
+			} else if (item.slotState === "item") {
+				item.slotState = "empty";
+			}
+		});
 	}
 
 	/**
 	 * Handle slot-based inventory notation.
 	 * Returns true if the tag was handled as a slot, false otherwise.
 	 *
-	 * Supports:
-	 *   [Inv:Backpack 1|Torch×6]        — container with multiplier sub-items
-	 *   [Inv:Slot 1|Short Sword]         — container with unique item
-	 *   [Inv:Slot 4|empty]               — explicit empty container
-	 *   [Inv:Backpack 1|+Pickaxe]        — add item to container
-	 *   [Inv:Backpack 1|-Pickaxe]        — remove item from container
-	 *   [Inv:Backpack 1|Pickaxe->Shovel] — replace item in container
+	 * Supports freeform slot/container names ending in a number or range:
+	 *   [Inv:Hueco 1|Short Sword]        — freeform slot with a unique item
+	 *   [Inv:Hueco 2|Shield|cracked]     — slot item with properties
+	 *   [Inv:Hueco 3|Torch×3]            — slot item with legacy inline count
+	 *   [Inv:Hueco 4|Potion|×2|d4]       — slot item with canonical count
+	 *   [Inv:Hueco 5|Rope 50ft]          — descriptive item name
+	 *   [Inv:Hueco 6|empty]              — explicit empty slot
+	 *   [Inv:Hueco 7|occupied]           — explicitly occupied slot
+	 *   [Inv:Hueco 6-10|empty]           — expanded empty slot range
+	 *   [Inv:Backpack 1|Torch×6]         — legacy container with sub-items
+	 *   [Inv:Backpack 1|+Pickaxe]        — legacy add item to container
+	 *   [Inv:Backpack 1|-Pickaxe]        — legacy remove item from container
+	 *   [Inv:Backpack 1|Pickaxe->Shovel] — legacy replace item in container
 	 */
 	private static parseInventorySlot(
 		inventory: Map<string, ParsedItem>,
@@ -935,34 +995,64 @@ export class NotationParser {
 		parts: string[],
 		lineNum: number
 	): boolean {
-		const SLOT_CONTENT_SKIP = new Set(["empty", "depleted"]);
-		const isSlotName = /^.+\s+\d+$/i.test(name);
+		const slotRange = this.parseSlotName(name);
+		if (!slotRange || !parts[0]) return false;
 
-		if (!isSlotName || !parts[0]) return false;
+		const firstPart = parts[0].trim();
+		const lowerFirst = firstPart.toLowerCase();
+		const slotState: "empty" | "occupied" | "item" | null =
+			lowerFirst === "empty" || lowerFirst === "depleted"
+				? "empty"
+				: lowerFirst === "occupied"
+					? "occupied"
+					: null;
+
+		if (slotRange.end > slotRange.start) {
+			// Ranges are only expanded for slot states (empty/occupied).
+			if (!slotState) return false;
+			for (let n = slotRange.start; n <= slotRange.end; n++) {
+				this.upsertSlotContainer(
+					inventory,
+					`${slotRange.prefix} ${n}`,
+					[],
+					lineNum,
+					slotState,
+					n
+				);
+			}
+			return true;
+		}
+
+		const slotName = `${slotRange.prefix} ${slotRange.start}`;
+		const slotNumber = slotRange.start;
+
+		if (slotState) {
+			this.upsertSlotContainer(inventory, slotName, [], lineNum, slotState, slotNumber);
+			return true;
+		}
 
 		const slotMultiplierRe = /^[A-Za-z].+?\s*×\s*\d+/;
-		const isSlotMultiplier = slotMultiplierRe.test(parts[0]);
+		const isSlotMultiplier = slotMultiplierRe.test(firstPart);
 
 		const isSlotUnique =
 			!isSlotMultiplier &&
-			!parts[0].match(/^\d/) &&
-			!parts[0].startsWith("+") &&
-			!parts[0].startsWith("-") &&
-			!parts[0].includes("->") &&
-			!parts[0].includes("→") &&
-			!SLOT_CONTENT_SKIP.has(parts[0].toLowerCase());
+			!firstPart.match(/^\d/) &&
+			!firstPart.startsWith("+") &&
+			!firstPart.startsWith("-") &&
+			!firstPart.includes("->") &&
+			!firstPart.includes("→");
 
 		const isSlotMutation =
 			!isSlotMultiplier &&
 			!isSlotUnique &&
-			!parts[0].match(/^\d/) &&
-			!SLOT_CONTENT_SKIP.has(parts[0].toLowerCase());
+			!firstPart.match(/^\d/) &&
+			slotState === null;
 
 		if (isSlotMultiplier) {
-			this.upsertSlotContainer(inventory, name, parts.slice(1), lineNum);
+			this.upsertSlotContainer(inventory, slotName, parts.slice(1), lineNum, "item", slotNumber);
 			const subItemRe = /([^,×]+?)\s*×\s*(\d+)/g;
 			let sub;
-			while ((sub = subItemRe.exec(parts[0])) !== null) {
+			while ((sub = subItemRe.exec(firstPart)) !== null) {
 				if (!sub[1] || !sub[2]) continue;
 				const subName = sub[1].trim();
 				const subQty = sub[2];
@@ -971,50 +1061,82 @@ export class NotationParser {
 					existing.mentions.push(lineNum);
 					existing.lastMention = lineNum;
 					existing.quantity = subQty;
+					this.linkItemToSlot(existing, slotName);
 				} else {
-					inventory.set(subName, {
-						name: subName, quantity: subQty, properties: parts.slice(1).filter(p => p),
-						mentions: [lineNum], firstMention: lineNum, lastMention: lineNum,
-						slotParent: name, isContainer: false,
-					});
+					const item: ParsedItem = {
+						name: subName,
+						quantity: subQty,
+						properties: parts.slice(1).filter(p => p),
+						mentions: [lineNum],
+						firstMention: lineNum,
+						lastMention: lineNum,
+						slotParent: slotName,
+						isContainer: false,
+					};
+					this.linkItemToSlot(item, slotName);
+					inventory.set(subName, item);
+					this.syncInventoryDerivedFields(item);
 				}
 			}
 			return true;
 		}
 
 		if (isSlotUnique) {
-			this.upsertSlotContainer(inventory, name, [], lineNum);
-			const itemName = parts[0];
+			this.upsertSlotContainer(inventory, slotName, [], lineNum, "item", slotNumber);
+			const itemName = firstPart;
 			const itemProps = parts.slice(1).filter(p => p);
+			let explicitQuantity: string | undefined;
+			if (itemProps.length > 0 && itemProps[0]) {
+				const countMatch = /^(?:×|x)\s*(\d+)$/i.exec(itemProps[0].trim());
+				if (countMatch?.[1] !== undefined) {
+					explicitQuantity = countMatch[1];
+					itemProps.shift();
+				}
+			}
+
 			if (!inventory.has(itemName)) {
-				inventory.set(itemName, {
-					name: itemName, quantity: "1", properties: itemProps,
-					mentions: [lineNum], firstMention: lineNum, lastMention: lineNum,
-					slotParent: name, isContainer: false,
-				});
+				const item: ParsedItem = {
+					name: itemName,
+					quantity: explicitQuantity ?? "1",
+					properties: itemProps,
+					mentions: [lineNum],
+					firstMention: lineNum,
+					lastMention: lineNum,
+					slotParent: slotName,
+					isContainer: false,
+				};
+				this.linkItemToSlot(item, slotName);
+				inventory.set(itemName, item);
+				this.syncInventoryDerivedFields(item);
 			} else {
 				const existing = inventory.get(itemName)!;
 				existing.mentions.push(lineNum);
 				existing.lastMention = lineNum;
+				if (explicitQuantity !== undefined) existing.quantity = explicitQuantity;
+				this.linkItemToSlot(existing, slotName);
+				this.syncInventoryDerivedFields(existing);
 			}
 			return true;
 		}
 
-		if (SLOT_CONTENT_SKIP.has(parts[0].toLowerCase())) {
-			this.upsertSlotContainer(inventory, name, [], lineNum);
-			return true;
-		}
-
 		if (isSlotMutation) {
-			const mutation = parts[0];
+			const mutation = firstPart;
 			if (mutation.startsWith("+")) {
 				const itemName = mutation.slice(1).trim();
 				if (!inventory.has(itemName)) {
-					inventory.set(itemName, {
-						name: itemName, quantity: "1", properties: parts.slice(1).filter(p => p),
-						mentions: [lineNum], firstMention: lineNum, lastMention: lineNum,
-						slotParent: name, isContainer: false,
-					});
+					const item: ParsedItem = {
+						name: itemName,
+						quantity: "1",
+						properties: parts.slice(1).filter(p => p),
+						mentions: [lineNum],
+						firstMention: lineNum,
+						lastMention: lineNum,
+						slotParent: slotName,
+						isContainer: false,
+					};
+					this.linkItemToSlot(item, slotName);
+					inventory.set(itemName, item);
+					this.syncInventoryDerivedFields(item);
 				}
 			} else if (mutation.startsWith("-")) {
 				const itemName = mutation.slice(1).trim();
@@ -1024,12 +1146,15 @@ export class NotationParser {
 				if (from && to && inventory.has(from)) {
 					const existing = inventory.get(from)!;
 					inventory.delete(from);
-					inventory.set(to, {
+					const nextItem: ParsedItem = {
 						...existing,
 						name: to,
 						mentions: [...existing.mentions, lineNum],
 						lastMention: lineNum,
-					});
+					};
+					this.linkItemToSlot(nextItem, slotName);
+					inventory.set(to, nextItem);
+					this.syncInventoryDerivedFields(nextItem);
 				}
 			}
 			return true;
@@ -1038,345 +1163,55 @@ export class NotationParser {
 		return false;
 	}
 
+	private static parseSlotName(name: string): { prefix: string; start: number; end: number } | null {
+		const match = /^(.+?)\s+(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(name.trim());
+		if (!match?.[1] || match[2] === undefined) return null;
+
+		const start = parseInt(match[2], 10);
+		const end = match[3] !== undefined ? parseInt(match[3], 10) : start;
+		if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+
+		return { prefix: match[1].trim(), start, end };
+	}
+
+	private static linkItemToSlot(item: ParsedItem, slotName: string): void {
+		item.slotParent = slotName;
+		item.properties = applyTagOperations(item.properties, [
+			{ kind: "category-set", category: "where", values: [slotName] },
+		]);
+		item.where = slotName;
+	}
+
 	private static upsertSlotContainer(
 		inventory: Map<string, ParsedItem>,
 		name: string,
 		properties: string[],
-		lineNum: number
+		lineNum: number,
+		slotState?: "empty" | "occupied" | "item",
+		slotNumber?: number
 	): void {
 		if (!inventory.has(name)) {
-			inventory.set(name, {
-				name, quantity: "", properties,
-				mentions: [lineNum], firstMention: lineNum, lastMention: lineNum,
+			const slot: ParsedItem = {
+				name,
+				quantity: "",
+				properties,
+				mentions: [lineNum],
+				firstMention: lineNum,
+				lastMention: lineNum,
 				isContainer: true,
-			});
+				slotState,
+				slotNumber,
+			};
+			inventory.set(name, slot);
 		} else {
 			const existing = inventory.get(name)!;
 			existing.mentions.push(lineNum);
 			existing.lastMention = lineNum;
+			existing.isContainer = true;
+			if (slotState !== undefined) existing.slotState = slotState;
+			if (slotNumber !== undefined) existing.slotNumber = slotNumber;
+			this.syncInventoryDerivedFields(existing);
 		}
-	}
-
-	private static applyInventoryDelta(
-		inventory: Map<string, ParsedItem>,
-		targetName: string,
-		delta: number,
-		lineNum: number
-	): boolean {
-		const candidates = this.findInventoryQuantityCandidates(inventory, targetName);
-
-		if (candidates.length === 0) return false;
-
-		candidates.sort((a, b) => a.item.firstMention - b.item.firstMention);
-
-		if (delta > 0) {
-			const nestedCandidate = candidates.find(candidate => candidate.type === "nested");
-			const targetCandidate = nestedCandidate || candidates.find(candidate => candidate.type === "direct");
-			if (!targetCandidate) return false;
-
-			this.updateInventoryCandidateQuantity(targetCandidate, targetCandidate.amount + delta);
-			targetCandidate.item.mentions.push(lineNum);
-			targetCandidate.item.lastMention = lineNum;
-			return true;
-		}
-
-		let remaining = Math.abs(delta);
-
-		for (const candidate of candidates) {
-			if (remaining <= 0) break;
-
-			const consumed = Math.min(candidate.amount, remaining);
-			const nextAmount = candidate.amount - consumed;
-
-			this.updateInventoryCandidateQuantity(candidate, nextAmount);
-			candidate.item.mentions.push(lineNum);
-			candidate.item.lastMention = lineNum;
-			remaining -= consumed;
-		}
-
-		return true;
-	}
-
-	private static applyInventoryAbsoluteQuantity(
-		inventory: Map<string, ParsedItem>,
-		targetName: string,
-		quantity: string,
-		lineNum: number
-	): boolean {
-		const candidates = this.findInventoryQuantityCandidates(inventory, targetName);
-		if (candidates.length === 0) return false;
-
-		candidates.sort((a, b) => a.item.firstMention - b.item.firstMention);
-
-		const targetAmount = quantity === "depleted" ? 0 : parseInt(quantity);
-		if (isNaN(targetAmount)) return false;
-
-		let remaining = targetAmount;
-
-		candidates.forEach((candidate, index) => {
-			const nextAmount = index === 0 ? remaining : 0;
-			this.updateInventoryCandidateQuantity(candidate, nextAmount);
-			candidate.item.mentions.push(lineNum);
-			candidate.item.lastMention = lineNum;
-			remaining = 0;
-		});
-
-		return true;
-	}
-
-	private static applyInventoryPropertyUpdates(
-		inventory: Map<string, ParsedItem>,
-		targetName: string,
-		properties: string[]
-	): void {
-		const directItem = inventory.get(targetName);
-		if (!directItem) return;
-
-		directItem.properties = this.mergeEntityTags(directItem.properties, properties);
-	}
-
-	private static findInventoryQuantityCandidates(
-		inventory: Map<string, ParsedItem>,
-		targetName: string
-	): Array<{
-		item: ParsedItem;
-		amount: number;
-		type: "direct" | "nested";
-		nestedName?: string;
-		multiplier?: string;
-	}> {
-		const candidates: Array<{
-			item: ParsedItem;
-			amount: number;
-			type: "direct" | "nested";
-			nestedName?: string;
-			multiplier?: string;
-		}> = [];
-
-		inventory.forEach(item => {
-			if (item.name === targetName && item.quantity.match(/^\d+$/)) {
-				candidates.push({ item, amount: parseInt(item.quantity), type: "direct" });
-				return;
-			}
-
-			const nested = this.parseNestedInventoryQuantity(item.quantity);
-			if (nested && nested.name === targetName) {
-				candidates.push({
-					item,
-					amount: nested.amount,
-					type: "nested",
-					nestedName: nested.name,
-					multiplier: nested.multiplier,
-				});
-			}
-		});
-
-		return candidates;
-	}
-
-	private static updateInventoryCandidateQuantity(
-		candidate: {
-			item: ParsedItem;
-			amount: number;
-			type: "direct" | "nested";
-			nestedName?: string;
-			multiplier?: string;
-		},
-		nextAmount: number
-	): void {
-		if (candidate.type === "direct") {
-			candidate.item.quantity = Math.max(0, nextAmount).toString();
-			return;
-		}
-
-		candidate.item.quantity = nextAmount > 0
-			? `${candidate.nestedName}${candidate.multiplier}${nextAmount}`
-			: "empty";
-	}
-
-	private static parseNestedInventoryQuantity(
-		quantity: string
-	): { name: string; amount: number; multiplier: string } | null {
-		const match = quantity.trim().match(/^(.+?)\s*([×x])\s*(\d+)$/);
-		if (!match || !match[1] || !match[2] || !match[3]) return null;
-
-		return {
-			name: match[1].trim(),
-			amount: parseInt(match[3]),
-			multiplier: match[2],
-		};
-	}
-
-	private static parseInventoryBundleName(
-		namePart: string
-	): { name: string; quantity: string } | null {
-		const match = namePart.trim().match(/^(.+?)\s*([×x])\s*(\d+)$/);
-		if (!match || !match[1] || !match[3]) return null;
-
-		return {
-			name: match[1].trim(),
-			quantity: match[3],
-		};
-	}
-
-	/**
-	 * Parse Wealth tags: [Wealth:Gold 10|Silver 5]
-	 * Returns the most recent global wealth state
-	 */
-	private static parseWealth(content: string): Map<string, string> {
-		const wealthRegex = /\[#?Wealth:([^\]]+)\]/g;
-		const currentState = new Map<string, string>();
-
-		let match;
-		while ((match = wealthRegex.exec(content)) !== null) {
-			if (!match[1]) continue;
-			if (match[0]?.startsWith("[#")) continue;
-			const parts = match[1].split("|").map(p => p.trim());
-
-			parts.forEach(part => {
-				// Match "Gold 10" or "Gold+5" or "Gold 10->15"
-				const m = part.match(/^([^+\-\s>]+)\s*([+\-\d>→].*)$/);
-				if (m && m[1] && m[2]) {
-					const currency = m[1].trim();
-					let value = m[2].trim().replace("→", "->");
-
-					if (value.includes("->")) {
-						currentState.set(currency, value.split("->").pop()?.trim() || "0");
-					} else if (value.match(/^[+-]\d+(?:\.\d+)?$/)) {
-						const currentVal = currentState.get(currency) || "0";
-						const nextVal = this.addSignedDecimalStrings(currentVal, value);
-						currentState.set(currency, nextVal ?? value);
-					} else {
-						currentState.set(currency, value);
-					}
-				}
-			});
-		}
-
-		return currentState;
-	}
-
-	private static addSignedDecimalStrings(base: string, delta: string): string | null {
-		const parsedBase = this.parseDecimalString(base);
-		const parsedDelta = this.parseDecimalString(delta);
-
-		if (!parsedBase || !parsedDelta) return null;
-
-		const scale = Math.max(parsedBase.scale, parsedDelta.scale);
-		const scaledBase = parsedBase.digits + "0".repeat(scale - parsedBase.scale);
-		const scaledDelta = parsedDelta.digits + "0".repeat(scale - parsedDelta.scale);
-
-		let negative = false;
-		let digits = "0";
-
-		if (parsedBase.negative === parsedDelta.negative) {
-			negative = parsedBase.negative;
-			digits = this.addIntegerStrings(scaledBase, scaledDelta);
-		} else {
-			const comparison = this.compareIntegerStrings(scaledBase, scaledDelta);
-			if (comparison === 0) {
-				return "0";
-			}
-
-			if (comparison > 0) {
-				negative = parsedBase.negative;
-				digits = this.subtractIntegerStrings(scaledBase, scaledDelta);
-			} else {
-				negative = parsedDelta.negative;
-				digits = this.subtractIntegerStrings(scaledDelta, scaledBase);
-			}
-		}
-
-		return this.formatScaledDecimal(negative, digits, scale);
-	}
-
-	private static parseDecimalString(value: string): { negative: boolean; digits: string; scale: number } | null {
-		const match = value.trim().match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
-		if (!match || !match[2]) return null;
-
-		const integerPart = match[2];
-		const fractionalPart = match[3] || "";
-		const digits = this.trimLeadingZeros(`${integerPart}${fractionalPart}` || "0");
-
-		return {
-			negative: match[1] === "-" && digits !== "0",
-			digits,
-			scale: fractionalPart.length,
-		};
-	}
-
-	private static formatScaledDecimal(negative: boolean, digits: string, scale: number): string {
-		if (scale === 0) return `${negative ? "-" : ""}${digits}`;
-
-		const normalizedDigitsInput = String(digits);
-		const paddedDigits = normalizedDigitsInput.padStart(scale + 1, "0");
-		const sign = negative && digits !== "0" ? "-" : "";
-		const normalizedDigits: string = paddedDigits;
-		const integerPart = normalizedDigits.slice(0, -scale) || "0";
-		const fractionalPart = normalizedDigits.slice(-scale).replace(/0+$/, "");
-
-		return fractionalPart ? `${sign}${integerPart}.${fractionalPart}` : `${sign}${integerPart}`;
-	}
-
-	private static addIntegerStrings(a: string, b: string): string {
-		let carry = 0;
-		let result = "";
-		let i = a.length - 1;
-		let j = b.length - 1;
-
-		while (i >= 0 || j >= 0 || carry > 0) {
-			const digitA = i >= 0 ? Number(a[i]) : 0;
-			const digitB = j >= 0 ? Number(b[j]) : 0;
-			const sum = digitA + digitB + carry;
-			result = String(sum % 10) + result;
-			carry = Math.floor(sum / 10);
-			i--;
-			j--;
-		}
-
-		return this.trimLeadingZeros(result);
-	}
-
-	private static subtractIntegerStrings(a: string, b: string): string {
-		let borrow = 0;
-		let result = "";
-		let i = a.length - 1;
-		let j = b.length - 1;
-
-		while (i >= 0) {
-			let digitA = Number(a[i]) - borrow;
-			const digitB = j >= 0 ? Number(b[j]) : 0;
-
-			if (digitA < digitB) {
-				digitA += 10;
-				borrow = 1;
-			} else {
-				borrow = 0;
-			}
-
-			result = String(digitA - digitB) + result;
-			i--;
-			j--;
-		}
-
-		return this.trimLeadingZeros(result);
-	}
-
-	private static compareIntegerStrings(a: string, b: string): number {
-		const normalizedA = this.trimLeadingZeros(a);
-		const normalizedB = this.trimLeadingZeros(b);
-
-		if (normalizedA.length !== normalizedB.length) {
-			return normalizedA.length > normalizedB.length ? 1 : -1;
-		}
-
-		if (normalizedA === normalizedB) return 0;
-		return normalizedA > normalizedB ? 1 : -1;
-	}
-
-	private static trimLeadingZeros(value: string): string {
-		const trimmed = value.replace(/^0+/, "");
-		return trimmed === "" ? "0" : trimmed;
 	}
 
 	/**
@@ -1573,75 +1408,6 @@ export class NotationParser {
 				firstMention: lineNum,
 				lastMention: lineNum,
 			});
-		}
-	}
-
-	private static mergeEntityTags(existingTags: string[], incomingTags: string[]): string[] {
-		const merged = [...existingTags];
-
-		incomingTags.forEach((tag) => {
-			const normalizedTag = tag.replace("→", "->");
-
-			if (normalizedTag.includes("->")) {
-				const tagText = normalizedTag.split("->");
-				if (tagText[0] !== undefined && tagText[1] !== undefined) {
-					const fromTag = tagText[0].trim();
-					const toTag = tagText[1].trim();
-					const changedIndex = merged.indexOf(fromTag);
-					if (changedIndex !== -1) {
-						merged[changedIndex] = toTag;
-					} else {
-						this.upsertEntityTag(merged, toTag);
-					}
-				}
-				return;
-			}
-
-			if (normalizedTag.startsWith("+")) {
-				const tagToAdd = normalizedTag.slice(1).trim();
-				if (tagToAdd) {
-					this.upsertEntityTag(merged, tagToAdd);
-				}
-				return;
-			}
-
-			if (normalizedTag.startsWith("-")) {
-				const tagToRemove = normalizedTag.slice(1).trim();
-				if (!tagToRemove) return;
-
-				const removeIndex = merged.findIndex(
-					(existingTag) =>
-						existingTag === tagToRemove ||
-						this.getEntityTagKey(existingTag) === this.getEntityTagKey(tagToRemove)
-				);
-				if (removeIndex !== -1) {
-					merged.splice(removeIndex, 1);
-				}
-				return;
-			}
-
-			this.upsertEntityTag(merged, normalizedTag);
-		});
-
-		return merged;
-	}
-
-	private static upsertEntityTag(tags: string[], tag: string): void {
-		const normalizedTag = tag.trim();
-		if (!normalizedTag) return;
-
-		const tagKey = this.getEntityTagKey(normalizedTag);
-		const existingIndex = tags.findIndex(
-			(existingTag) => this.getEntityTagKey(existingTag) === tagKey
-		);
-
-		if (existingIndex !== -1) {
-			tags[existingIndex] = normalizedTag;
-			return;
-		}
-
-		if (!tags.includes(normalizedTag)) {
-			tags.push(normalizedTag);
 		}
 	}
 

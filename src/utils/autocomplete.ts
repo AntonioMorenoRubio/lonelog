@@ -318,7 +318,7 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 			if (query === "" || name.toLowerCase().includes(query)) {
 				let displayText = name;
 				if (item.quantity && item.quantity !== "1" && item.quantity !== "") {
-					displayText += ` (x${item.quantity})`;
+					displayText += /^\d+$/.test(item.quantity) ? ` (×${item.quantity})` : ` (${item.quantity})`;
 				}
 				
 				if (item.properties && item.properties.length > 0) {
@@ -344,12 +344,16 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 
 		const suggestions: TagSuggestion[] = [];
 
-		for (const [name, qty] of this.parsedElements.wealth.entries()) {
-			if (query === "" || name.toLowerCase().includes(query)) {
-				let displayText = `${name} (${qty})`;
+		for (const [owner, currencies] of this.parsedElements.wealthByOwner.entries()) {
+			if (!owner) continue;
+			if (query === "" || owner.toLowerCase().includes(query)) {
+				const amounts = Array.from(currencies.entries())
+					.map(([currency, amount]) => `${currency} ${amount}`)
+					.join(", ");
+				const displayText = amounts ? `${owner} (${amounts})` : owner;
 
 				suggestions.push({
-					name,
+					name: owner,
 					type: "wealth",
 					displayText,
 				});

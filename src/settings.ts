@@ -170,6 +170,7 @@ export const DEFAULT_SETTINGS: LonelogSettings = {
  */
 export function getParserOptions(settings: LonelogSettings): ParserOptions {
 	return {
+		enableGlobalNotation: settings.enableGlobalNotation,
 		enableCustomSessionSceneRules: settings.enableCustomSessionSceneRules,
 		customSessionPattern: settings.customSessionPattern,
 		customScenePattern: settings.customScenePattern,

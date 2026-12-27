@@ -499,7 +499,7 @@ describe('NotationParser', () => {
 		const result = NotationParser.parse(content);
 		const kit = result.inventory.get('Adventuring Kit');
 		expect(kit?.quantity).toBe('1');
-		expect(kit?.properties).toContain('contains: rope');
+		expect(kit?.properties).toContain('contains:rope');
 		// Must not create a spurious sub-item entry
 		expect(result.inventory.has('1')).toBe(false);
 	});
@@ -513,12 +513,13 @@ describe('NotationParser', () => {
 		expect(item?.slotParent).toBe('Slot 1');
 	});
 
-	test('[Inv:Skeleton Key|unique] — unique is quantity, not an slot item', () => {
+	test('[Inv:Skeleton Key|unique] — unique is a property, not a quantity or slot item', () => {
 		const content = '[Inv:Skeleton Key|unique]';
 		const result = NotationParser.parse(content);
 		const item = result.inventory.get('Skeleton Key');
 		expect(item).toBeDefined();
-		expect(item?.quantity).toBe('unique');
+		expect(item?.quantity).toBe('');
+		expect(item?.properties).toContain('unique');
 		expect(result.inventory.has('unique')).toBe(false);
 	});
 
@@ -535,9 +536,11 @@ describe('NotationParser', () => {
         [Inv:Slot 1|Short Sword]
     `;
 		const result = NotationParser.parse(content);
-		// Skeleton Key & Father's Compass: quantity, not slot containers
-		expect(result.inventory.get('Skeleton Key')?.quantity).toBe('unique');
-		expect(result.inventory.get("Father's Compass")?.quantity).toBe('quest');
+		// Skeleton Key & Father's Compass: descriptive properties, not quantities
+		expect(result.inventory.get('Skeleton Key')?.quantity).toBe('');
+		expect(result.inventory.get('Skeleton Key')?.properties).toContain('unique');
+		expect(result.inventory.get("Father's Compass")?.quantity).toBe('');
+		expect(result.inventory.get("Father's Compass")?.properties).toContain('quest');
 		expect(result.inventory.has('unique')).toBe(false);
 		expect(result.inventory.has('quest')).toBe(false);
 		// Slot 1 is a slot container

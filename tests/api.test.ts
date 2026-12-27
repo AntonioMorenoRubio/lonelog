@@ -59,12 +59,18 @@ describe("Lonelog public API", () => {
 
 		const dungeon = api.json.dungeon.content("[R:12|open|Hallway|exits north]");
 		const resources = api.json.resources.content("[Inv:Rope|1]\n[Wealth:Gold 12|Silver 4]");
+		const ownedResources = api.json.resources.content("[Inv:Torch|×3]\n[Wealth:Kael|Gold 45|Silver 2]");
 		const combat = api.json.combat.content("[COMBAT]\n[PC:Kael|HP 5]\nRd2\n[/COMBAT]");
 		const progress = api.json.progress.content("[Track:Escape 3/6]");
 
 		expect(dungeon.rooms[0]?.id).toBe("12");
 		expect(resources.inventory[0]?.name).toBe("Rope");
 		expect(resources.wealth[0]).toEqual({ currency: "Gold", amount: "12" });
+		expect(ownedResources.inventory[0]?.quantity).toBe("3");
+		expect(ownedResources.wealth).toEqual([
+			{ currency: "Gold", amount: "45", owner: "Kael" },
+			{ currency: "Silver", amount: "2", owner: "Kael" },
+		]);
 		expect(combat.encounters[0]?.currentRound).toBe(2);
 		expect(progress.progress[0]?.name).toBe("Escape");
 	});
@@ -428,6 +434,12 @@ describe("Lonelog public API", () => {
 		expect(api.resources.listInventory("[Inv:Torch|3]\n[Wealth:Gold 45]")).toHaveLength(1);
 		expect(api.resources.getInventoryItem("[Inv:Torch|3]\n[Wealth:Gold 45]", "Torch")?.quantity).toBe("3");
 		expect(api.resources.listWealth("[Inv:Torch|3]\n[Wealth:Gold 45]")).toEqual([{ currency: "Gold", amount: "45" }]);
+		const canonical = api.resources.parseContent("[Wealth:Kael|Gold 45]\n[Wealth:Mira|Gold 7]");
+		expect(canonical.wealthByOwner.get("Kael")?.get("Gold")).toBe("45");
+		expect(canonical.wealthByOwner.get("Mira")?.get("Gold")).toBe("7");
+		expect(api.resources.listWealthByOwner("[Wealth:Kael|Gold 45|Silver 2]")).toEqual([
+			{ owner: "Kael", currencies: [{ currency: "Gold", amount: "45" }, { currency: "Silver", amount: "2" }] },
+		]);
 		expect(activateView).toHaveBeenCalledWith("lonelog-resource-view");
 	});
 
@@ -454,26 +466,31 @@ describe("Lonelog public API", () => {
 			name: "Torch",
 			quantity: 3,
 			properties: ["lit"],
-		})).toBe("[Inv:Torch|3|lit]");
+		})).toBe("[Inv:Torch|×3|lit]");
 
 		expect(api.resources.serialize.wealthTag({
+			owner: "Kael",
 			currencies: { Gold: 45, Silver: 12 },
-		})).toBe("[Wealth:Gold 45|Silver 12]");
+		})).toBe("[Wealth:Kael|Gold 45|Silver 12]");
 		expect(api.resources.serialize.inventoryDeltaTag({
 			name: "Torch",
 			delta: -1,
-		})).toBe("[Inv:Torch-1]");
+		})).toBe("[Inv:Torch|×-1]");
 		expect(api.resources.serialize.inventoryPropertyTag({
 			name: "Torch",
 			add: ["lit"],
 			remove: ["wet"],
-		})).toBe("[Inv:Torch||+lit|-wet]");
+		})).toBe("[Inv:Torch|+lit|-wet]");
+		expect(api.resources.serialize.inventoryPropertyTag({
+			name: "Sword",
+			replace: [{ from: "rusty", to: "repaired" }],
+		})).toBe("[Inv:Sword|rusty>repaired]");
 
 		const appendResult = api.resources.mutate.appendInventoryToContent("Start", {
 			name: "Torch",
 			quantity: 3,
 		});
-		expect(appendResult.content).toBe("Start\n[Inv:Torch|3]");
+		expect(appendResult.content).toBe("Start\n[Inv:Torch|×3]");
 		expect(appendResult.inserted).toBe(true);
 
 		const setResult = api.resources.mutate.setInventoryItemInContent("Start", {
@@ -481,20 +498,20 @@ describe("Lonelog public API", () => {
 			quantity: 1,
 			properties: ["hemp"],
 		});
-		expect(setResult.content).toBe("Start\n[Inv:Rope|1|hemp]");
+		expect(setResult.content).toBe("Start\n[Inv:Rope|×1|hemp]");
 
 		const deltaResult = api.resources.mutate.adjustInventoryItemInContent("Start", {
 			name: "Torch",
 			delta: -1,
 		});
-		expect(deltaResult.content).toBe("Start\n[Inv:Torch-1]");
+		expect(deltaResult.content).toBe("Start\n[Inv:Torch|×-1]");
 
 		const propsResult = api.resources.mutate.updateInventoryPropertiesInContent("Start", {
 			name: "Torch",
 			add: ["lit"],
 			remove: ["wet"],
 		});
-		expect(propsResult.content).toBe("Start\n[Inv:Torch||+lit|-wet]");
+		expect(propsResult.content).toBe("Start\n[Inv:Torch|+lit|-wet]");
 
 		const moveResult = api.resources.mutate.moveInventoryItemInContent("Start", {
 			name: "Torch",
@@ -502,31 +519,33 @@ describe("Lonelog public API", () => {
 			toSlot: "Backpack 2",
 			quantity: 3,
 		});
-		expect(moveResult.content).toBe("Start\n[Inv:Backpack 1|-Torch]\n[Inv:Backpack 2|Torch×3]");
+		expect(moveResult.content).toBe("Start\n[Inv:Torch|×3|where:Backpack 2]");
 
 		const wealthResult = api.resources.mutate.upsertWealthInContent("[Wealth:Gold 10]", {
+			owner: "Kael",
 			currency: "Silver",
 			amount: 5,
 		});
-		expect(wealthResult.content).toBe("[Wealth:Gold 10|Silver 5]");
+		expect(wealthResult.content).toBe("[Wealth:Kael|Gold 10|Silver 5]");
 		expect(wealthResult.updated).toBe(true);
 
 		const fileResult = await api.resources.mutate.upsertWealthInFile({ extension: "md" } as never, {
+			owner: "Kael",
 			currency: "Gold",
 			amount: 25,
 		});
-		expect(fileResult.content).toBe("[Wealth:Gold 25]");
-		expect(modify).toHaveBeenCalledWith(expect.anything(), "[Wealth:Gold 25]");
+		expect(fileResult.content).toBe("[Wealth:Kael|Gold 25]");
+		expect(modify).toHaveBeenCalledWith(expect.anything(), "[Wealth:Kael|Gold 25]");
 		expect(inventoryEvent).toHaveBeenCalledWith(expect.objectContaining({
 			target: "content",
-			tag: "[Inv:Torch|3]",
+			tag: "[Inv:Torch|×3]",
 		}));
 		expect(inventoryMutationEvent).toHaveBeenCalledWith(expect.objectContaining({
 			action: "move",
-			tag: "[Inv:Backpack 1|-Torch]\n[Inv:Backpack 2|Torch×3]",
+			tag: "[Inv:Torch|×3|where:Backpack 2]",
 		}));
 		expect(wealthEvent).toHaveBeenCalledWith(expect.objectContaining({
-			tag: "[Wealth:Gold 10|Silver 5]",
+			tag: "[Wealth:Kael|Gold 10|Silver 5]",
 		}));
 	});
 

@@ -1651,17 +1651,39 @@ If your plugin does not need CSS, delete this file.
 	gap: 6px;
 }
 
-.ll-wealth-container {
+.ll-wealth-cards {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 16px;
+	gap: 12px;
 	margin-bottom: 16px;
+}
+
+.ll-wealth-card {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 140px;
 	padding: 12px 16px;
 	background-color: var(--background-primary);
 	border-radius: 10px;
 	border: 1px solid var(--divider-color);
 	border-left: 5px solid var(--ll-wealth-color, #ca8a04);
 	box-shadow: var(--shadow-s);
+}
+
+.ll-wealth-items {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+}
+
+.ll-wealth-owner {
+	font-size: 0.75em;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--text-muted);
+	margin-bottom: 4px;
 }
 
 .ll-wealth-item {
@@ -1693,6 +1715,26 @@ If your plugin does not need CSS, delete this file.
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+}
+
+.ll-container-section > summary {
+	cursor: pointer;
+	list-style: none;
+}
+
+.ll-container-section > summary::-webkit-details-marker {
+	display: none;
+}
+
+.ll-container-section > summary::before {
+	content: "▸";
+	font-size: 0.8em;
+	color: var(--text-muted);
+	margin-right: 2px;
+}
+
+.ll-container-section[open] > summary::before {
+	content: "▾";
 }
 
 .ll-slot-header {

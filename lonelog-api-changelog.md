@@ -12,10 +12,18 @@ This file tracks the public Lonelog API independently from the general plugin ch
   - `clock` and `track` require `current` and `max`; `timer` requires `current`. Missing fields throw `LonelogApiError` with `INVALID_INPUT`.
 - `partylog.mutate.upsertThreadInContent/File` now emits canonical transitions `[Thread:Name|Old>New]` when updating an existing Thread. New Threads, Threads without a previous state, and unchanged states emit `[Thread:Name|State]`.
 - Progress and Partylog mutation results/events expose the canonical emitted tag.
+- Resource Tracking writes and reads follow Lonelog 1.7.0 + Resource Tracking 1.2.0:
+  - Inventory counts use `×N`, `×+N`, `×-N` and `×old>new`; inventory deltas serialize as `[Inv:Name|×-1]`.
+  - Inventory property updates use `+value`, `-value` and `old>value` (never `->` inside tags).
+  - `contains`, `owner` and `where` use canonical category semantics; container moves emit `where:` instead of legacy slot mutation pairs.
+  - Wealth is tracked per owner with `[Wealth:Owner|Currency N]`; `wealthTag` requires an owner, while `upsertWealthInContent/File` can infer the existing owner when unambiguous.
+  - `listWealth` entries include `owner` when present; `listWealthByOwner` exposes grouped per-owner purses.
+  - Partylog `[Party:Name|Currency N]` keeps owner-prefixed resources while legacy `[Party:Currency N]` remains readable.
 
 ### Compatibility
-- The public API remains on v1. There are no breaking input changes: existing `kind: "event"` calls with `current`/`max` remain valid, and `current` is optional for event declarations.
-- Legacy tags remain readable in user notes; write helpers only emit canonical notation.
+- The public API remains on v1. Legacy inventory/wealth/party tags remain readable; write helpers only emit canonical notation.
+- `resources.serialize.wealthTag` now requires `owner` so it never emits an ownerless legacy tag.
+- Existing `kind: "event"` calls with `current`/`max` remain valid, and `current` is optional for event declarations.
 
 ## v1.6.1
 

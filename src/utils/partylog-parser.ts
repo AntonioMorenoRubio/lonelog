@@ -69,6 +69,7 @@ export interface PartylogRosterEntry {
 export interface PartylogResourceState {
 	key: string;
 	value: string;
+	owner?: string;
 	mentions: number[];
 	firstMention: number;
 	lastMention: number;
@@ -191,6 +192,7 @@ export interface PartylogParsedDocument {
 	rooms: Map<string, ParsedRoom>;
 	inventory: Map<string, ParsedItem>;
 	wealth: Map<string, string>;
+	wealthByOwner: Map<string, Map<string, string>>;
 	progress: ParsedProgress[];
 	combat: ParsedCombatEncounter[];
 	timeline: PartylogTimelineEntry[];
@@ -261,6 +263,7 @@ export class PartylogParser {
 			rooms: base.rooms,
 			inventory: base.inventory,
 			wealth: base.wealth,
+			wealthByOwner: base.wealthByOwner,
 			progress: base.progress,
 			combat: base.combat,
 			timeline: parsedBlocks.timeline,
@@ -734,8 +737,16 @@ export class PartylogParser {
 	}
 
 	private static applyPartyTag(payload: string, line: number, context: PartylogSceneContext, state: PartylogParseState): void {
-		const parts = payload.split("|").map((part) => part.trim()).filter(Boolean);
-		parts.forEach((part) => {
+		const rawParts = payload.split("|").map((part) => part.trim()).filter(Boolean);
+		let owner: string | undefined;
+		if (rawParts.length > 1) {
+			const first = rawParts[0] ?? "";
+			if (!/\d|[+-]/.test(first)) {
+				owner = first;
+				rawParts.shift();
+			}
+		}
+		rawParts.forEach((part) => {
 			const separatorMatch = /^([^:]+):(.*)$/.exec(part);
 			const numericDeltaMatch = /^([^:+-]+)([+-].+)$/.exec(part);
 			let key = part;
@@ -753,9 +764,11 @@ export class PartylogParser {
 				value = words.join(" ").trim();
 			}
 
-			const existing = state.partyResources.get(key) ?? {
-				key,
+			const mapKey = owner ? `${owner}:${key}` : key;
+			const existing = state.partyResources.get(mapKey) ?? {
+				key: mapKey,
 				value,
+				owner,
 				mentions: [],
 				firstMention: line,
 				lastMention: line,
@@ -763,7 +776,7 @@ export class PartylogParser {
 			existing.value = value || existing.value;
 			existing.mentions.push(line);
 			existing.lastMention = line;
-			state.partyResources.set(key, existing);
+			state.partyResources.set(mapKey, existing);
 			if (context.currentSessionEnd) context.currentSessionEnd.partyUpdates.push(part);
 			if (context.currentInterlude) context.currentInterlude.partyUpdates.push(part);
 		});
