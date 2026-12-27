@@ -241,7 +241,13 @@ export class DashboardView extends ItemView {
 		this.elements.rooms.forEach(room => {
 			const item = list.createDiv({ cls: "ll-entity-item" });
 			const nameCol = item.createDiv({ cls: "ll-room-info" });
-			nameCol.createSpan({ text: room.id, cls: "ll-entity-name" });
+			nameCol.createSpan({ text: `R${room.id}`, cls: "ll-entity-name" });
+			if (room.level) {
+				nameCol.createSpan({
+					text: `${t("views.room-level")} ${room.level}`,
+					cls: "ll-room-desc"
+				});
+			}
 			if (room.description) {
 				nameCol.createSpan({ text: room.description, cls: "ll-room-desc" });
 			}
@@ -256,7 +262,7 @@ export class DashboardView extends ItemView {
 			
 			if (room.exits.length > 0) {
 				const exitsEl = item.createDiv({ cls: "ll-room-exits" });
-				exitsEl.createSpan({ text: "Exits: ", cls: "ll-exits-label" });
+				exitsEl.createSpan({ text: `${t("views.exits")}: `, cls: "ll-exits-label" });
 				exitsEl.createSpan({ text: room.exits.join(", "), cls: "ll-exits-list" });
 			}
 

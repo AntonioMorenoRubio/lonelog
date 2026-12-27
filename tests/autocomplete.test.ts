@@ -142,6 +142,140 @@ describe("LonelogAutoComplete combat foe isolation", () => {
 		expect(results).toEqual([]);
 	});
 
+	test("suggests canonical room tags and inserts only the room id", () => {
+		const content = [
+			"[R:3|status:cleared, looted|library|exits:N R2]",
+			"",
+			"[R:",
+		].join("\n");
+		const replaceRange = jest.fn();
+		const setCursor = jest.fn();
+		const editor = {
+			getValue: () => content,
+			getLine: (line: number) => content.split("\n")[line] ?? "",
+			replaceRange,
+			setCursor,
+		} as unknown as Editor;
+		const autoComplete = new LonelogAutoComplete(
+			{} as never,
+			createPlugin({ enableDungeonAddon: true })
+		);
+		const mockFile = { path: "campaign.md" } as never;
+		const trigger = autoComplete.onTrigger({ line: 2, ch: 3 }, editor, mockFile);
+		expect(trigger).not.toBeNull();
+		if (!trigger) return;
+
+		const context = { ...trigger, editor, file: mockFile } as EditorSuggestContext;
+		const results = autoComplete.getSuggestions(context);
+		expect(Array.isArray(results)).toBe(true);
+		const suggestions = results as Array<{ name: string; type: string; displayText: string }>;
+		expect(suggestions).toHaveLength(1);
+		expect(suggestions[0]).toEqual(expect.objectContaining({
+			name: "3",
+			type: "room",
+			displayText: "R3 (library) [cleared, looted]",
+		}));
+
+		(autoComplete as unknown as { context: EditorSuggestContext }).context = context;
+		autoComplete.selectSuggestion(suggestions[0] as never, {} as never);
+		expect(replaceRange).toHaveBeenCalledWith(
+			"3]",
+			{ line: 2, ch: 3 },
+			{ line: 2, ch: 3 }
+		);
+		expect(setCursor).toHaveBeenCalledWith({ line: 2, ch: 4 });
+	});
+
+	test("does not duplicate the closing bracket when completing a room tag", () => {
+		const content = [
+			"[R:3|status:cleared, looted|library|exits:N R2]",
+			"",
+			"[R:]",
+		].join("\n");
+		const replaceRange = jest.fn();
+		const setCursor = jest.fn();
+		const editor = {
+			getValue: () => content,
+			getLine: (line: number) => content.split("\n")[line] ?? "",
+			replaceRange,
+			setCursor,
+		} as unknown as Editor;
+		const autoComplete = new LonelogAutoComplete(
+			{} as never,
+			createPlugin({ enableDungeonAddon: true })
+		);
+		const mockFile = { path: "campaign.md" } as never;
+		const trigger = autoComplete.onTrigger({ line: 2, ch: 3 }, editor, mockFile);
+		expect(trigger).not.toBeNull();
+		if (!trigger) return;
+
+		const context = { ...trigger, editor, file: mockFile } as EditorSuggestContext;
+		const results = autoComplete.getSuggestions(context);
+		const suggestions = results as Array<{ name: string; type: string }>;
+		expect(suggestions).toHaveLength(1);
+
+		(autoComplete as unknown as { context: EditorSuggestContext }).context = context;
+		autoComplete.selectSuggestion(suggestions[0] as never, {} as never);
+		expect(replaceRange).toHaveBeenCalledWith(
+			"3",
+			{ line: 2, ch: 3 },
+			{ line: 2, ch: 3 }
+		);
+		expect(setCursor).toHaveBeenCalledWith({ line: 2, ch: 4 });
+	});
+
+	test("renders room suggestions with prefix, description and statuses", () => {
+		const content = [
+			"[R:3|status:cleared, looted|library|exits:N R2]",
+			"[R:",
+		].join("\n");
+		const autoComplete = new LonelogAutoComplete(
+			{} as never,
+			createPlugin({ enableDungeonAddon: true })
+		);
+		const results = getSuggestionResults(autoComplete, content, 1);
+		expect(Array.isArray(results)).toBe(true);
+		const suggestion = (results as Array<{ name: string; type: string; displayText: string }>)[0];
+		expect(suggestion).toBeDefined();
+		if (!suggestion) return;
+
+		interface MockElement {
+			cls?: string;
+			text: string;
+			children: MockElement[];
+			setText: (value: string) => void;
+			createDiv: (options?: { cls?: string }) => MockElement;
+		}
+		const createMockElement = (): MockElement => {
+			const element: MockElement = {
+				text: "",
+				children: [],
+				setText(value: string) {
+					element.text = value;
+				},
+				createDiv(options?: { cls?: string }) {
+					const child = createMockElement();
+					child.cls = options?.cls;
+					element.children.push(child);
+					return child;
+				},
+			};
+			return element;
+		};
+
+		const root = createMockElement();
+		autoComplete.renderSuggestion(
+			suggestion as never,
+			root as unknown as HTMLElement
+		);
+		const container = root.children[0];
+		expect(container?.cls).toBe("lonelog-suggestion");
+		const nameEl = container?.children.find((child) => child.cls === "lonelog-suggestion-name");
+		const typeEl = container?.children.find((child) => child.cls === "lonelog-suggestion-type");
+		expect(nameEl?.text).toBe("R3 (library) [cleared, looted]");
+		expect(typeEl?.text).toBe("ROOM");
+	});
+
 	test("excludes archived NPCs from autocomplete when enableNpcArchiving is true", () => {
 		const npcCampaign = [
 			"[N:Alden|retainer|dead]",

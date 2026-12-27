@@ -328,7 +328,8 @@ describe("Lonelog public API", () => {
 	});
 
 	test("exposes dungeon addon API", async () => {
-		const read = jest.fn().mockResolvedValue("[R:12|open|Hallway|exits north]");
+		const content = "[R:12|status:active|level:2|Hallway|exits:N R2]";
+		const read = jest.fn().mockResolvedValue(content);
 		const activateView = jest.fn().mockResolvedValue(undefined);
 		const api = createLonelogApi({
 			app: {
@@ -340,21 +341,24 @@ describe("Lonelog public API", () => {
 			showViewSelectorMenu: jest.fn(),
 		}).api;
 
-		const rooms = api.dungeon.parseContent("[R:12|open|Hallway|exits north]");
+		const rooms = api.dungeon.parseContent(content);
 		const roomsFromFile = await api.dungeon.parseFile({ extension: "md" } as never);
 		await api.dungeon.openView();
 
 		expect(api.dungeon.isEnabled()).toBe(true);
+		expect(rooms.get("12")?.status).toEqual(["active"]);
+		expect(rooms.get("12")?.level).toBe("2");
 		expect(rooms.get("12")?.description).toBe("Hallway");
+		expect(rooms.get("12")?.exits).toEqual(["N R2"]);
 		expect(roomsFromFile.get("12")?.description).toBe("Hallway");
-		expect(api.dungeon.listRooms("[R:12|open|Hallway|exits north]")).toHaveLength(1);
-		expect(api.dungeon.getRoom("[R:12|open|Hallway|exits north]", "12")?.description).toBe("Hallway");
-		expect(api.dungeon.getLatestRoom("[R:12|open|Hallway|exits north]", "12")?.description).toBe("Hallway");
+		expect(api.dungeon.listRooms(content)).toHaveLength(1);
+		expect(api.dungeon.getRoom(content, "12")?.description).toBe("Hallway");
+		expect(api.dungeon.getLatestRoom(content, "12")?.description).toBe("Hallway");
 		expect(activateView).toHaveBeenCalledWith("lonelog-dungeon-view");
 	});
 
 	test("serializes and mutates dungeon through the public API", async () => {
-		const read = jest.fn().mockResolvedValue("[R:12|closed|Hallway|exits north]");
+		const read = jest.fn().mockResolvedValue("[R:12|status:closed|Hallway|exits:N R2]");
 		const modify = jest.fn().mockResolvedValue(undefined);
 		const roomEvent = jest.fn();
 		const api = createLonelogApi({
@@ -371,43 +375,51 @@ describe("Lonelog public API", () => {
 		expect(api.dungeon.serialize.roomTag({
 			id: "12",
 			status: ["open"],
+			level: "2",
 			description: "Hallway",
-			exits: ["north"],
-		})).toBe("[R:12|open|Hallway|exits north]");
+			exits: ["N:2", "E R3"],
+		})).toBe("[R:12|status:open|level:2|Hallway|exits:N R2, E R3]");
 
-		const updateResult = api.dungeon.mutate.upsertRoomInContent("[R:12|closed|Hallway|exits north]", {
+		const updateResult = api.dungeon.mutate.upsertRoomInContent("[R:12|status:closed|Hallway|exits:N R2]", {
 			id: "12",
 			status: ["open"],
 			description: "Hallway",
-			exits: ["north", "east"],
+			exits: ["N R2", "E R3"],
 		});
-		expect(updateResult.content).toBe("[R:12|open|Hallway|exits north, east]");
+		expect(updateResult.content).toBe("[R:12|status:open|Hallway|exits:N R2, E R3]");
 		expect(updateResult.updated).toBe(true);
+
+		const multilineResult = api.dungeon.mutate.upsertRoomInContent(
+			"[R:12\n| status: closed\n| Hallway\n| exits: N R2\n]",
+			{ id: "12", status: ["open"] }
+		);
+		expect(multilineResult.content).toBe("[R:12|status:open]");
 
 		const fileResult = await api.dungeon.mutate.upsertRoomInFile({ extension: "md" } as never, {
 			id: "12",
 			status: ["open"],
 			description: "Hallway",
-			exits: ["north"],
+			exits: ["N R2"],
 		});
-		expect(fileResult.content).toBe("[R:12|open|Hallway|exits north]");
-		expect(modify).toHaveBeenCalledWith(expect.anything(), "[R:12|open|Hallway|exits north]");
+		expect(fileResult.content).toBe("[R:12|status:open|Hallway|exits:N R2]");
+		expect(modify).toHaveBeenCalledWith(expect.anything(), "[R:12|status:open|Hallway|exits:N R2]");
 		expect(roomEvent).toHaveBeenCalledWith(expect.objectContaining({
-			tag: "[R:12|open|Hallway|exits north, east]",
+			tag: "[R:12|status:open|Hallway|exits:N R2, E R3]",
 			target: "content",
 		}));
 
-		const addStatus = api.dungeon.mutate.addStatusInContent("[R:12|open|Hallway|exits north]", "12", "lit");
-		expect(addStatus.content).toBe("[R:12|open, lit|Hallway|exits north]");
+		const legacyContent = "[R:12|cleared|Hallway|exits N:2]";
+		const addStatus = api.dungeon.mutate.addStatusInContent(legacyContent, "12", "looted");
+		expect(addStatus.content).toBe("[R:12|status:cleared, looted|Hallway|exits:N R2]");
 
-		const removeStatus = api.dungeon.mutate.removeStatusInContent("[R:12|open, lit|Hallway|exits north]", "12", "lit");
-		expect(removeStatus.content).toBe("[R:12|open|Hallway|exits north]");
+		const removeStatus = api.dungeon.mutate.removeStatusInContent(addStatus.content, "12", "looted");
+		expect(removeStatus.content).toBe("[R:12|status:cleared|Hallway|exits:N R2]");
 
-		const addExit = api.dungeon.mutate.addExitInContent("[R:12|open|Hallway|exits north]", "12", "east");
-		expect(addExit.content).toBe("[R:12|open|Hallway|exits north, east]");
+		const addExit = api.dungeon.mutate.addExitInContent(legacyContent, "12", "E:3");
+		expect(addExit.content).toBe("[R:12|status:cleared|Hallway|exits:N R2, E R3]");
 
-		const removeExit = api.dungeon.mutate.removeExitInContent("[R:12|open|Hallway|exits north, east]", "12", "east");
-		expect(removeExit.content).toBe("[R:12|open|Hallway|exits north]");
+		const removeExit = api.dungeon.mutate.removeExitInContent(addExit.content, "12", "E:3");
+		expect(removeExit.content).toBe("[R:12|status:cleared|Hallway|exits:N R2]");
 	});
 
 	test("exposes resources addon API", async () => {

@@ -4,7 +4,7 @@ import { TrackModal } from "./templates";
 import { TableResolver, TableDefinition } from "../utils/table-resolver";
 import { RollManager } from "../utils/roll-manager";
 import { CardRoller } from "../utils/card-roller";
-import { clockTagTemplate, eventTagTemplate, nextClockText } from "./tag-insertion";
+import { clockTagTemplate, eventTagTemplate, nextClockText, roomTagTemplate } from "./tag-insertion";
 
 export class NotationCommands {
 	// Single symbol insertions
@@ -331,14 +331,14 @@ export class NotationCommands {
 	}
 
 	static insertRoomTag(editor: Editor, settings: LonelogSettings): void {
-		const text = "[R:1|active]";
+		const template = roomTagTemplate();
 		const cursor = editor.getCursor();
-		editor.replaceSelection(text);
+		editor.replaceSelection(template.text);
 
 		if (settings.smartCursorPositioning) {
 			editor.setSelection(
-				{ line: cursor.line, ch: cursor.ch + 3 },
-				{ line: cursor.line, ch: cursor.ch + 4 }
+				{ line: cursor.line, ch: cursor.ch + template.nameStart },
+				{ line: cursor.line, ch: cursor.ch + template.nameEnd }
 			);
 		}
 	}

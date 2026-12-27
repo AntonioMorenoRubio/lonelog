@@ -86,8 +86,11 @@ export class DungeonStatusView extends ItemView {
 			const item = list.createDiv({ cls: "lonelog-thread-item" });
 
 			const nameRow = item.createDiv({ cls: "lonelog-thread-item-name-row" });
+			const roomName = room.level
+				? `R${room.id} (${t("views.room-level")} ${room.level})`
+				: `R${room.id}`;
 			const nameBtn = nameRow.createEl("button", {
-				text: room.id,
+				text: roomName,
 				cls: "lonelog-thread-item-name"
 			});
 			nameBtn.addEventListener("click", () => this.jumpToLine(room.lastMention));
@@ -110,7 +113,7 @@ export class DungeonStatusView extends ItemView {
 
 			if (room.exits.length > 0) {
 				const exitsEl = item.createDiv({ cls: "ll-room-exits" });
-				exitsEl.createSpan({ text: "Exits: ", cls: "ll-exits-label" });
+				exitsEl.createSpan({ text: `${t("views.exits")}: `, cls: "ll-exits-label" });
 				exitsEl.createSpan({ text: room.exits.join(", "), cls: "ll-exits-list" });
 			}
 		});

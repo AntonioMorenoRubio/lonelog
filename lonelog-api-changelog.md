@@ -19,6 +19,11 @@ This file tracks the public Lonelog API independently from the general plugin ch
   - Wealth is tracked per owner with `[Wealth:Owner|Currency N]`; `wealthTag` requires an owner, while `upsertWealthInContent/File` can infer the existing owner when unambiguous.
   - `listWealth` entries include `owner` when present; `listWealthByOwner` exposes grouped per-owner purses.
   - Partylog `[Party:Name|Currency N]` keeps owner-prefixed resources while legacy `[Party:Currency N]` remains readable.
+- Dungeon Crawling reads and writes follow Lonelog 1.7.0 + Dungeon Crawling 1.2.0:
+  - Room writes emit canonical `[R:ID|status:…|level:…|description|exits:…]` tags; `status:` and `exits:` are categories and `level:` is optional.
+  - `LonelogApiRoomTagInput` accepts `level`, and directional exit values such as `N:2` normalize to `N R2`.
+  - Legacy v1.1.0 positional room tags (`[R:ID|status|description|exits DIR:ID]`) remain readable: status terms are detected from the add-on vocabulary, directional exits are normalized, and remaining values become the description. Write helpers never emit positional tags.
+  - Multi-line room tags are recognized when upserting or mutating rooms.
 
 ### Compatibility
 - The public API remains on v1. Legacy inventory/wealth/party tags remain readable; write helpers only emit canonical notation.

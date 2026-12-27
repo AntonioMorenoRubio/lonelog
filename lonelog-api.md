@@ -112,7 +112,7 @@ These outputs are the official transport-safe contract for external consumers.
 ### `api.json.dungeon.content/file`
 
 ```ts
-const dungeon = api.json.dungeon.content("[R:12|open|Hallway|exits north]");
+const dungeon = api.json.dungeon.content("[R:12|status:active|level:2|Hallway|exits:N R2]");
 console.log(dungeon.rooms);
 ```
 
@@ -297,7 +297,7 @@ This is the formal v1 support policy for write operations.
 |--------|------------------|-----------------|--------------------------------------|
 | `progress` | **Complete for v1 scope** | serialize + upsert in content/file | broader bulk helpers if demand appears |
 | `resources` | **Complete for v1 scope** | inventory append/set/delta/properties/move + wealth upsert | possible batch mutations and stronger slot/container helpers |
-| `dungeon` | **Partial** | room upsert + add/remove status + add/remove exit | more targeted partial mutations, especially description/metadata helpers |
+| `dungeon` | **Partial** | canonical room upsert (`status:`, `level:`, description, `exits:`) + add/remove status + add/remove exit | more targeted partial mutations, especially description/level helpers |
 | `combat` | **Partial** | create encounter + add combatant + add combatant to specific encounter + update/remove combatant + advance round globally or by encounter + close globally or by encounter | encounter-targeted helpers are now present; next step is richer multi-combatant and encounter-state mutations |
 | `partylog` | **Partial** | append entry/tag globally or by block + upsert goals, quests, factions, party resources, and threads | next step is deeper lifecycle mutations, selective removal helpers, and more explicit block/section targeting semantics |
 | `core parse/json/tokenize` | **Read-only** | no write contract in v1 | no committed write surface yet |
@@ -374,11 +374,14 @@ Inventory writes use canonical `×N` counts and `>` replacements. Wealth writes 
 
 ```ts
 api.dungeon.mutate.addStatusInContent(
-  "[R:12|open|Hallway|exits north]",
+  "[R:12|status:active|Hallway|exits:N R2]",
   "12",
-  "lit",
+  "looted",
 );
+// Emits [R:12|status:active, looted|Hallway|exits:N R2]
 ```
+
+Dungeon writes emit canonical `[R:ID|status:…|level:…|description|exits:…]` tags. `LonelogApiRoomTagInput` accepts `status`, `level`, `description` and `exits`; directional exits such as `N:2` are normalized to `N R2`. Legacy v1.1.0 positional room tags and out-of-date canonical tags remain readable, including multi-line room tags when updating.
 
 ### Combat
 

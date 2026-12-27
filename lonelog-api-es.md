@@ -112,7 +112,7 @@ Estas salidas son el contrato oficial, serializable y seguro para consumidores e
 ### `api.json.dungeon.content/file`
 
 ```ts
-const dungeon = api.json.dungeon.content("[R:12|open|Hallway|exits north]");
+const dungeon = api.json.dungeon.content("[R:12|status:active|level:2|Hallway|exits:N R2]");
 console.log(dungeon.rooms);
 ```
 
@@ -297,7 +297,7 @@ Esta es la política oficial de soporte v1 para operaciones de escritura.
 |--------|---------------------|----------------|------------------------------------|
 | `progress` | **Completa para el alcance v1** | serialize + upsert en content/file | helpers de bulk si aparece demanda real |
 | `resources` | **Completa para el alcance v1** | inventory append/set/delta/properties/move + wealth upsert | posibles mutaciones por lote y helpers más fuertes para slots/contenedores |
-| `dungeon` | **Parcial** | room upsert + add/remove status + add/remove exit | mutaciones parciales más específicas, sobre todo description/metadata |
+| `dungeon` | **Parcial** | upsert canónico de sala (`status:`, `level:`, descripción, `exits:`) + add/remove status + add/remove exit | mutaciones parciales más específicas, sobre todo description/level |
 | `combat` | **Parcial** | create encounter + add combatant + add combatant a encounter específico + update/remove de combatant + advance round global o por encounter + close global o por encounter | ya existe targeting por encounter; lo siguiente es profundizar mutaciones multi-combatant y estado del encounter |
 | `partylog` | **Parcial** | append entry/tag global o por bloque + upsert de goals, quests, factions, recursos de party y threads | lo siguiente es agregar mutaciones de ciclo de vida más profundas, helpers de removal y targeting más explícito por bloque/sección |
 | `core parse/json/tokenize` | **Solo lectura** | sin contrato de escritura en v1 | sin superficie de escritura comprometida todavía |
@@ -374,11 +374,14 @@ Las escrituras de inventario usan conteos canónicos `×N` y reemplazos con `>`.
 
 ```ts
 api.dungeon.mutate.addStatusInContent(
-  "[R:12|open|Hallway|exits north]",
+  "[R:12|status:active|Hallway|exits:N R2]",
   "12",
-  "lit",
+  "looted",
 );
+// Emite [R:12|status:active, looted|Hallway|exits:N R2]
 ```
+
+Las escrituras de Dungeon emiten etiquetas canónicas `[R:ID|status:…|level:…|description|exits:…]`. `LonelogApiRoomTagInput` acepta `status`, `level`, `description` y `exits`; las salidas direccionales como `N:2` se normalizan a `N R2`. Las etiquetas posicionales legacy v1.1.0 y las canónicas desactualizadas siguen siendo legibles, incluidas las etiquetas multilínea al actualizar.
 
 ### Combat
 

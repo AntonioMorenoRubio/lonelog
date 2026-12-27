@@ -19,6 +19,11 @@ Este archivo registra la API pública de Lonelog de forma independiente al chang
   - La riqueza se mantiene por dueño con `[Wealth:Owner|Currency N]`; `wealthTag` requiere dueño, mientras `upsertWealthInContent/File` puede inferir el dueño existente cuando no hay ambigüedad.
   - Las entradas de `listWealth` incluyen `owner` cuando existe; `listWealthByOwner` expone las carteras agrupadas.
   - `[Party:Name|Currency N]` de Partylog mantiene recursos con dueño, mientras `[Party:Currency N]` sigue siendo legible.
+- Las lecturas y escrituras de Dungeon Crawling siguen Lonelog 1.7.0 + Dungeon Crawling 1.2.0:
+  - Las escrituras de salas emiten etiquetas canónicas `[R:ID|status:…|level:…|description|exits:…]`; `status:` y `exits:` son categorías y `level:` es opcional.
+  - `LonelogApiRoomTagInput` acepta `level`, y las salidas direccionales como `N:2` se normalizan a `N R2`.
+  - Las etiquetas posicionales legacy v1.1.0 (`[R:ID|status|description|exits DIR:ID]`) siguen siendo legibles: los términos de estado se detectan desde el vocabulario del add-on, las salidas direccionales se normalizan y los valores restantes pasan a la descripción. Los helpers de escritura nunca emiten etiquetas posicionales.
+  - Las etiquetas multilínea de sala se reconocen al hacer upsert o mutar salas.
 
 ### Compatibilidad
 - La API pública sigue en v1. Las etiquetas legacy de inventario, riqueza y party siguen siendo legibles; los helpers de escritura solo emiten notación canónica.

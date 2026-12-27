@@ -8,6 +8,10 @@ export interface TagTemplate {
 	nameEnd: number;
 }
 
+export function roomTagTemplate(): TagTemplate {
+	return { text: "[R:1|status:active]", nameStart: 3, nameEnd: 4 };
+}
+
 export function eventTagTemplate(): TagTemplate {
 	return { text: "[E:Name]", nameStart: 3, nameEnd: 7 };
 }

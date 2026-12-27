@@ -17,6 +17,7 @@ import {
 	parseInventoryTag,
 } from "./inventory-syntax";
 import { parseWealthTags } from "./wealth-syntax";
+import { applyRoomTag, parseRoomTag } from "./room-syntax";
 
 
 /**
@@ -89,6 +90,7 @@ export interface ParsedProgress {
 
 export interface ParsedRoom {
 	id: string;
+	level?: string;
 	status: string[];
 	description?: string;
 	exits: string[];
@@ -734,71 +736,35 @@ export class NotationParser {
 	}
 
 	/**
-	 * Parse Room tags: [R:ID|status|desc|exits] or [#R:ID]
+	 * Parse Room tags: [R:ID|status:state|description|exits:...] or [#R:ID].
+	 * Legacy v1.1.0 positional room tags are normalized for reading only.
 	 */
 	private static parseRooms(content: string): Map<string, ParsedRoom> {
-		const roomRegex = /\[#?R:([^\]|]+)(\|([^\]]*))?\]/g;
+		const roomRegex = /\[#?R:[^\]]*\]/g;
 		const rooms = new Map<string, ParsedRoom>();
 
-		let match;
+		let match: RegExpExecArray | null;
 		while ((match = roomRegex.exec(content)) !== null) {
-			if (!match[1]) continue;
-			if (match[0]?.startsWith("[#")) continue;
-			const id = match[1].trim();
-			const partsStr = match[3] || "";
-			const parts = partsStr.split("|").map(p => p.trim());
-
-			const statusPart = parts[0] || "";
-			const description = parts[1] || undefined;
-			const exitsStr = parts[2] || "";
-
-			// Handle status (including +prefix for adding)
-			let newStatuses = statusPart.split(",").map(s => s.trim()).filter(s => s);
+			const reading = parseRoomTag(match[0]);
+			if (!reading || reading.reference) continue;
 
 			const lineNum = this.getLineNumber(content, match.index);
-
-			if (rooms.has(id)) {
-				const existing = rooms.get(id)!;
-				existing.mentions.push(lineNum);
-				existing.lastMention = lineNum;
-
-				// Update status
-				if (statusPart.startsWith("+")) {
-					// Additive status
-					const toAdd = statusPart.substring(1).split(",").map(s => s.trim()).filter(s => s);
-					toAdd.forEach(s => {
-						if (!existing.status.includes(s)) existing.status.push(s);
-					});
-				} else if (newStatuses.length > 0) {
-					// Replace status
-					existing.status = newStatuses;
-				}
-
-				if (description) existing.description = description;
-
-				// Handle exits
-				if (exitsStr.startsWith("exits ")) {
-					const exits = exitsStr.replace("exits ", "").split(",").map(e => e.trim()).filter(e => e);
-					exits.forEach(e => {
-						if (!existing.exits.includes(e)) existing.exits.push(e);
-					});
-				}
-			} else {
-				// Create new room
-				const exits = exitsStr.startsWith("exits ")
-					? exitsStr.replace("exits ", "").split(",").map(e => e.trim()).filter(e => e)
-					: [];
-
-				rooms.set(id, {
-					id,
-					status: newStatuses,
-					description,
-					exits,
-					mentions: [lineNum],
+			let room = rooms.get(reading.id);
+			if (!room) {
+				room = {
+					id: reading.id,
+					status: [],
+					exits: [],
+					mentions: [],
 					firstMention: lineNum,
-					lastMention: lineNum
-				});
+					lastMention: lineNum,
+				};
+				rooms.set(reading.id, room);
 			}
+
+			applyRoomTag(room, reading);
+			room.mentions.push(lineNum);
+			room.lastMention = lineNum;
 		}
 
 		return rooms;

@@ -329,6 +329,7 @@ export default {
 		"dungeon": "Mazmorra",
 		"rooms": "Habitaciones",
 		"exits": "Salidas",
+		"room-level": "Nivel",
 		"session": "Sesión",
 		"no-rooms": "No se encontraron habitaciones en esta mazmorra.",
 		"rolls-header": "Tiradas y Tablas Recientes",

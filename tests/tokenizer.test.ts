@@ -101,6 +101,31 @@ describe("Tokenizer", () => {
 		expect(tokenLines[4]?.[0]?.text).toBe("]");
 	});
 
+	test("recognizes room tags in scene headers, status blocks and multiline tags", () => {
+		const sceneTokens = tokenizeLine("S5 [R:4|status:active] *Storage room*");
+		expect(sceneTokens.some((token) => token.type === "room" && token.text === "[R:4|status:active]")).toBe(true);
+
+		const blockTokens = tokenizeLines([
+			"[DUNGEON STATUS]",
+			"[R:1|status:cleared, looted|entry cave]",
+			"[/DUNGEON STATUS]",
+		]);
+		expect(blockTokens[0]?.[0]?.type).toBe("dungeon-block");
+		expect(blockTokens[1]?.some((token) => token.type === "room")).toBe(true);
+		expect(blockTokens[2]?.[0]?.type).toBe("dungeon-block");
+
+		const multilineTokens = tokenizeLines([
+			"[R:4",
+			"| status: active",
+			"| storage room",
+			"| exits: S R2, E R5",
+			"]",
+		]);
+		for (const lineTokens of multilineTokens) {
+			expect(lineTokens.some((token) => token.type === "room")).toBe(true);
+		}
+	});
+
 	test("should preserve existing generator and consequence highlighting", () => {
 		const tokenLines = tokenizeLines([
 			"gen: NPC",

@@ -4,6 +4,7 @@ import { NotationParser, type ParsedElements, type ParsedItem, type ParsedProgre
 import { applyThreadOperations, parseTagForReading } from "./utils/tag-syntax";
 import { tokenizeLine, tokenizeLines, type Token } from "./utils/lonelog-tokenizer";
 import { PartylogParser, type PartylogParsedDocument } from "./utils/partylog-parser";
+import { normalizeRoomExit, serializeRoomTag } from "./utils/room-syntax";
 
 export const LONELOG_API_VERSION = "1" as const;
 export const LONELOG_API_ERROR_CODES = {
@@ -636,6 +637,7 @@ export interface LonelogApiProgressTagInput {
 export interface LonelogApiRoomTagInput {
 	id: string;
 	status?: string[];
+	level?: string;
 	description?: string;
 	exits?: string[];
 }
@@ -1181,27 +1183,9 @@ function toAdapterSnapshot(content: string): LonelogApiAdapterSnapshot {
 	};
 }
 
-function serializeRoomTag(input: LonelogApiRoomTagInput): string {
-	const parts: string[] = [`[R:${input.id}`];
-	if (input.status && input.status.length > 0) {
-		parts.push(`|${input.status.join(", ")}`);
-	}
-	if (input.description !== undefined) {
-		if (!input.status || input.status.length === 0) parts.push("|");
-		parts.push(`|${input.description}`);
-	}
-	if (input.exits && input.exits.length > 0) {
-		if ((!input.status || input.status.length === 0) && input.description === undefined) parts.push("|");
-		if (input.description === undefined) parts.push("|");
-		parts.push(`|exits ${input.exits.join(", ")}`);
-	}
-	parts.push("]");
-	return parts.join("");
-}
-
 function upsertRoomInContent(content: string, input: LonelogApiRoomTagInput): LonelogApiMutationResult<string> {
 	const tag = serializeRoomTag(input);
-	const regex = new RegExp(`\\[#?R:${escapeRegex(input.id)}(?:\\|[^\\]]*)?\\]`, "g");
+	const regex = new RegExp(`\\[#?R:${escapeRegex(input.id)}(?=[\\s|\\]])[^\\]]*\\]`, "g");
 	const lastMatch = findLastMatch(content, regex);
 
 	if (!lastMatch) {
@@ -1769,6 +1753,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 					const result = updateRoomWith(content, roomId, (room) => ({
 						id: roomId,
 						status: room ? Array.from(new Set([...room.status, status])) : [status],
+						level: room?.level,
 						description: room?.description,
 						exits: room?.exits ?? [],
 					}));
@@ -1780,6 +1765,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						input: {
 							id: roomId,
 							status: NotationParser.parse(result.content).rooms.get(roomId)?.status ?? [],
+							level: NotationParser.parse(result.content).rooms.get(roomId)?.level,
 							description: NotationParser.parse(result.content).rooms.get(roomId)?.description,
 							exits: NotationParser.parse(result.content).rooms.get(roomId)?.exits ?? [],
 						},
@@ -1796,6 +1782,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 					const result = updateRoomWith(content, roomId, (room) => ({
 						id: roomId,
 						status: (room?.status ?? []).filter((value) => value !== status),
+						level: room?.level,
 						description: room?.description,
 						exits: room?.exits ?? [],
 					}));
@@ -1807,6 +1794,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						input: {
 							id: roomId,
 							status: NotationParser.parse(result.content).rooms.get(roomId)?.status ?? [],
+							level: NotationParser.parse(result.content).rooms.get(roomId)?.level,
 							description: NotationParser.parse(result.content).rooms.get(roomId)?.description,
 							exits: NotationParser.parse(result.content).rooms.get(roomId)?.exits ?? [],
 						},
@@ -1820,11 +1808,15 @@ export function createLonelogApi(host: LonelogApiHost): {
 					return result;
 				},
 				addExitInContent(content: string, roomId: string, exit: string): LonelogApiMutationResult<string> {
+					const normalizedExit = normalizeRoomExit(exit);
 					const result = updateRoomWith(content, roomId, (room) => ({
 						id: roomId,
 						status: room?.status ?? [],
+						level: room?.level,
 						description: room?.description,
-						exits: room ? Array.from(new Set([...room.exits, exit])) : [exit],
+						exits: room
+							? Array.from(new Set([...room.exits.map((value) => normalizeRoomExit(value)), normalizedExit]))
+							: [normalizedExit],
 					}));
 					events.trigger("dungeon-room-upserted", {
 						target: "content",
@@ -1834,6 +1826,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						input: {
 							id: roomId,
 							status: NotationParser.parse(result.content).rooms.get(roomId)?.status ?? [],
+							level: NotationParser.parse(result.content).rooms.get(roomId)?.level,
 							description: NotationParser.parse(result.content).rooms.get(roomId)?.description,
 							exits: NotationParser.parse(result.content).rooms.get(roomId)?.exits ?? [],
 						},
@@ -1847,11 +1840,13 @@ export function createLonelogApi(host: LonelogApiHost): {
 					return result;
 				},
 				removeExitInContent(content: string, roomId: string, exit: string): LonelogApiMutationResult<string> {
+					const normalizedExit = normalizeRoomExit(exit);
 					const result = updateRoomWith(content, roomId, (room) => ({
 						id: roomId,
 						status: room?.status ?? [],
+						level: room?.level,
 						description: room?.description,
-						exits: (room?.exits ?? []).filter((value) => value !== exit),
+						exits: (room?.exits ?? []).filter((value) => normalizeRoomExit(value) !== normalizedExit),
 					}));
 					events.trigger("dungeon-room-upserted", {
 						target: "content",
@@ -1861,6 +1856,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						input: {
 							id: roomId,
 							status: NotationParser.parse(result.content).rooms.get(roomId)?.status ?? [],
+							level: NotationParser.parse(result.content).rooms.get(roomId)?.level,
 							description: NotationParser.parse(result.content).rooms.get(roomId)?.description,
 							exits: NotationParser.parse(result.content).rooms.get(roomId)?.exits ?? [],
 						},

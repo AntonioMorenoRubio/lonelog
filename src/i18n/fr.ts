@@ -327,6 +327,7 @@ export default {
 		"dungeon": "Donjon",
 		"rooms": "Pièces",
 		"exits": "Sorties",
+		"room-level": "Niveau",
 		"no-rooms": "Aucune pièce trouvée pour ce donjon.",
 		"session": "Session",
 		"rolls-header": "Lancers et tables récents",

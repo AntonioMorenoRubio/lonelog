@@ -1,6 +1,14 @@
-import { clockTagTemplate, eventTagTemplate, nextClockText } from '../src/commands/tag-insertion';
+import { clockTagTemplate, eventTagTemplate, nextClockText, roomTagTemplate } from '../src/commands/tag-insertion';
 
 describe('event and clock insertion helpers', () => {
+	test('provides canonical room tag template with room id selection', () => {
+		expect(roomTagTemplate()).toEqual({
+			text: '[R:1|status:active]',
+			nameStart: 3,
+			nameEnd: 4,
+		});
+	});
+
 	test('provides canonical event and clock templates with name selection', () => {
 		expect(eventTagTemplate()).toEqual({
 			text: '[E:Name]',

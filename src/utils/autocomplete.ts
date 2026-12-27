@@ -445,7 +445,7 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 
 		// Name and type
 		const nameEl = container.createDiv({ cls: "lonelog-suggestion-name" });
-		nameEl.setText(suggestion.name);
+		nameEl.setText(suggestion.type === "room" ? suggestion.displayText : suggestion.name);
 
 		// Tags/state info or progress info
 		if (suggestion.tags && suggestion.tags.length > 0) {
@@ -521,7 +521,7 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 					insertion = `${suggestion.name} ${suggestion.current}`;
 					break;
 				case "room":
-					insertion = `${suggestion.name}|active`;
+					insertion = `${suggestion.name}`;
 					break;
 				case "inventory":
 				case "wealth":
@@ -531,20 +531,21 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 		}
 
 
+		// Add the closing bracket only when it is not already present after the cursor.
+		const hasClosingBracket = line.slice(this.context.end.ch).includes("]");
+		const insertedText = hasClosingBracket ? insertion : `${insertion}]`;
+
 		// Replace the query with the insertion
 		editor.replaceRange(
-			insertion,
+			insertedText,
 			this.context.start,
 			this.context.end
 		);
 
-		// Position cursor before the closing bracket for easy editing
-		if (!isReference) {
-			const newPos = {
-				line: this.context.start.line,
-				ch: this.context.start.ch + insertion.length - 1,
-			};
-			editor.setCursor(newPos);
-		}
+		// Position cursor after the inserted value and before the closing bracket
+		editor.setCursor({
+			line: this.context.start.line,
+			ch: this.context.start.ch + insertion.length,
+		});
 	}
 }

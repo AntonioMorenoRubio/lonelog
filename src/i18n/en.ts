@@ -327,6 +327,7 @@ export default {
 		"dungeon": "Dungeon",
 		"rooms": "Rooms",
 		"exits": "Exits",
+		"room-level": "Level",
 		"no-rooms": "No rooms found in this dungeon.",
 		"session": "Session",
 		"rolls-header": "Recent rolls & tables",
