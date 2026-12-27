@@ -1,4 +1,8 @@
 export default {
+	"notices": {
+		"dice-addon-required": "Ce lancer nécessite l'extension Notation de dés.",
+		"dice-addon-enable": "Activer l'extension Notation de dés"
+	},
 	"commands": {
 		"insert-action": "Insérer action (@)",
 		"insert-question": "Insérer question (?)",
@@ -113,7 +117,7 @@ export default {
 		"enable-dice-roller": "Activer le lanceur de dés",
 		"enable-dice-roller-desc": "Afficher le bouton 🎲  pour lancer les dés et insérer les résultats directement dans le document",
 		"dice-detail-mode": "Mode détaillé pour les dés",
-		"dice-detail-mode-desc": "Si activé, affiche la valeur individuelle de chaque dé plutôt qua la somme (par ex. 4d6=6,5,4,2 plutôt que 4d6=15)",
+		"dice-detail-mode-desc": "Si activé, affiche les résultats individuels des dés entre crochets avant le total (par ex. 4d6[6, 5, 4, 2]=17 plutôt que 4d6=17)",
 		"card-inline-descriptions": "Descriptions de cartes",
 		"card-inline-descriptions-desc": "Automatiquement ajouter le nom complet de la carte après tirage (par ex. // Reine de pique)",
 		"dice-high-label": "Libellé du dé élevé",

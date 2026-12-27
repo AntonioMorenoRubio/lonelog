@@ -1,4 +1,8 @@
 export default {
+	"notices": {
+		"dice-addon-required": "Esta tirada requiere el add-on de Notación de Dados.",
+		"dice-addon-enable": "Activar add-on de Notación de Dados"
+	},
 	"commands": {
 		"insert-action": "Insertar acción (@)",
 		"insert-question": "Insertar pregunta (?)",
@@ -113,7 +117,7 @@ export default {
 		"enable-dice-roller": "Activar lanzador de dados",
 		"enable-dice-roller-desc": "Muestra el botón 🎲 para tirar dados e insertar resultados directamente en el documento",
 		"dice-detail-mode": "Modo detalle de dados",
-		"dice-detail-mode-desc": "Cuando está activo, muestra los valores individuales de cada dado en lugar de la suma total (ej. 4d6=6,5,4,2 en lugar de 4d6=15)",
+		"dice-detail-mode-desc": "Cuando está activo, muestra los resultados individuales de los dados entre corchetes antes del total (ej. 4d6[6, 5, 4, 2]=17 en lugar de 4d6=17)",
 		"card-inline-descriptions": "Descripciones integradas de cartas",
 		"card-inline-descriptions-desc": "Agrega automáticamente el nombre explícito de la carta después de robarla (ej. // Queen of Spades)",
 		"dice-high-label": "Etiqueta del dado mayor",

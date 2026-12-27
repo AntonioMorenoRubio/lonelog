@@ -836,56 +836,6 @@ export class LonelogSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(detailSection)
-			.setName(t("settings.show-dice-high"))
-			.setDesc(t("settings.show-dice-high-desc"))
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.showDiceHigh)
-					.onChange(async (value) => {
-						this.plugin.settings.showDiceHigh = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(detailSection)
-			.setName(t("settings.dice-high-label"))
-			.setDesc(t("settings.dice-high-label-desc"))
-			.addText((text) =>
-				text
-					.setPlaceholder("High")
-					.setValue(this.plugin.settings.diceHighLabel)
-					.onChange(async (value) => {
-						this.plugin.settings.diceHighLabel = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(detailSection)
-			.setName(t("settings.show-dice-low"))
-			.setDesc(t("settings.show-dice-low-desc"))
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.showDiceLow)
-					.onChange(async (value) => {
-						this.plugin.settings.showDiceLow = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(detailSection)
-			.setName(t("settings.dice-low-label"))
-			.setDesc(t("settings.dice-low-label-desc"))
-			.addText((text) =>
-				text
-					.setPlaceholder("Low")
-					.setValue(this.plugin.settings.diceLowLabel)
-					.onChange(async (value) => {
-						this.plugin.settings.diceLowLabel = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(detailSection)
 			.setName(t("settings.card-inline-descriptions"))
 			.setDesc(t("settings.card-inline-descriptions-desc"))
 			.addToggle((toggle) =>

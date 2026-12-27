@@ -123,7 +123,7 @@ export class RollManager {
 			? AdvancedDiceRoller.roll(notationToRoll)
 			: DiceRoller.roll(notationToRoll);
 
-		if (result) {
+		if (result || notation.includes(", ")) {
 			return DiceRoller.formatResult(lineText, result, {
 				detailMode: settings.diceDetailMode,
 				highLabel: settings.diceHighLabel,

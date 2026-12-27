@@ -1,4 +1,8 @@
 export default {
+	"notices": {
+		"dice-addon-required": "This roll requires the Dice Notation Add-on.",
+		"dice-addon-enable": "Enable Dice Notation Add-on"
+	},
 	"commands": {
 		"insert-action": "Insert action (@)",
 		"insert-question": "Insert question (?)",
@@ -113,7 +117,7 @@ export default {
 		"enable-dice-roller": "Enable dice roller",
 		"enable-dice-roller-desc": "Show the 🎲 button to roll dice and insert results directly into the document",
 		"dice-detail-mode": "Dice detail mode",
-		"dice-detail-mode-desc": "When enabled, show individual dice values instead of the total sum (e.g. 4d6=6,5,4,2 instead of 4d6=15)",
+		"dice-detail-mode-desc": "When enabled, show individual dice results in brackets before the total (e.g. 4d6[6, 5, 4, 2]=17 instead of 4d6=17)",
 		"card-inline-descriptions": "Inline card descriptions",
 		"card-inline-descriptions-desc": "Automatically append the explicit name of the card after drawing (e.g., // Queen of Spades)",
 		"dice-high-label": "High die label",

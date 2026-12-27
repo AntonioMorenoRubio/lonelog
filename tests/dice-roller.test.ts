@@ -47,31 +47,31 @@ describe('DiceRoller', () => {
         expect(DiceRoller.formatResult('d: 2d6=5', result9)).toBe('d: 2d6=9');
     });
 
-    test('formats result in detail mode (NdS=v1,v2,...  (High=x) (Low=y))', () => {
+    test('formats result in detail mode using bracketed individual results', () => {
         const result: RollResult = { notation: '4d6', total: 17, rolls: [6, 5, 4, 2], modifier: 0, sides: 6 };
         const formatted = DiceRoller.formatResult('d: 4d6', result, {
             detailMode: true,
             highLabel: 'High',
             lowLabel: 'Low',
         });
-        expect(formatted).toBe('d: 4d6=6,5,4,2  (High=6) (Low=2) = 17');
+        expect(formatted).toBe('d: 4d6[6, 5, 4, 2]=17');
     });
 
-    test('detail mode hides annotation when label is empty', () => {
+    test('detail mode uses brackets regardless of legacy high/low labels', () => {
         const result: RollResult = { notation: '2d6', total: 7, rolls: [4, 3], modifier: 0, sides: 6 };
         const noHigh = DiceRoller.formatResult('d: 2d6', result, {
             detailMode: true,
             highLabel: '',
             lowLabel: 'Min',
         });
-        expect(noHigh).toBe('d: 2d6=4,3  (Min=3) = 7');
+        expect(noHigh).toBe('d: 2d6[4, 3]=7');
 
         const noLabels = DiceRoller.formatResult('d: 2d6', result, {
             detailMode: true,
             highLabel: '',
             lowLabel: '',
         });
-        expect(noLabels).toBe('d: 2d6=4,3 = 7');
+        expect(noLabels).toBe('d: 2d6[4, 3]=7');
     });
 
     test('detail mode replaces existing result', () => {
@@ -81,6 +81,6 @@ describe('DiceRoller', () => {
             highLabel: 'High',
             lowLabel: 'Low',
         });
-        expect(formatted).toBe('d: 2d6=4,3  (High=4) (Low=3) = 7');
+        expect(formatted).toBe('d: 2d6[4, 3]=7');
     });
 });
