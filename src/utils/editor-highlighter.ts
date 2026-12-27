@@ -9,7 +9,9 @@ import { Range, RangeSetBuilder } from "@codemirror/state";
 import { EditorState } from "@codemirror/state";
 import { tokenizeLines, getTokenClass, Token, isLonelogFenceLine } from "./lonelog-tokenizer";
 import { DiceRoller } from "./dice-roller";
-import { AdvancedDiceRoller } from "./advanced-dice-roller";
+import { isValidDiceExpression, isValidSimpleDiceExpression } from "./dice-notation";
+import { EnableDiceNotationAddon, showDiceAddonRequiredNotice } from "./dice-addon-notice";
+import { t } from "../i18n/i18n";
 import { CardRoller } from "./card-roller";
 import { TableResolver } from "./table-resolver";
 import { RollManager } from "./roll-manager";
@@ -58,7 +60,9 @@ function findLonelogBlocks(state: EditorState): Array<{ from: number, to: number
 class DiceWidget extends WidgetType {
 	constructor(
 		private readonly notation: string,
-		private readonly settings: LonelogSettings
+		private readonly settings: LonelogSettings,
+		private readonly requiresAddon: boolean = false,
+		private readonly onEnableAddon: EnableDiceNotationAddon = () => {}
 	) {
 		super();
 	}
@@ -68,7 +72,9 @@ class DiceWidget extends WidgetType {
 			text: "🎲",
 			cls: "lonelog-dice-widget",
 			attr: {
-				title: `Roll ${this.notation} (inserts result)`,
+				title: this.requiresAddon
+					? t("notices.dice-addon-required")
+					: `Roll ${this.notation} (inserts result)`,
 				role: "button",
 			},
 		});
@@ -90,6 +96,10 @@ class DiceWidget extends WidgetType {
 	}
 
 	private roll(view: EditorView, element: HTMLElement): void {
+		if (this.requiresAddon && !this.settings.enableDiceNotationAddon) {
+			showDiceAddonRequiredNotice(this.onEnableAddon, () => this.roll(view, element));
+			return;
+		}
 		// Find the actual line using the element's current DOM position
 		const pos = view.posAtDOM(element);
 		if (pos === null) return;
@@ -198,7 +208,11 @@ class CardWidget extends WidgetType {
 // Decoration builder
 // ---------------------------------------------------------------------------
 
-function buildDecorations(view: EditorView, settings: LonelogSettings): DecorationSet {
+function buildDecorations(
+	view: EditorView,
+	settings: LonelogSettings,
+	onEnableAddon: EnableDiceNotationAddon = () => {}
+): DecorationSet {
 	const builder = new RangeSetBuilder<Decoration>();
 	const decorations: Array<Range<Decoration>> = [];
 
@@ -224,7 +238,7 @@ function buildDecorations(view: EditorView, settings: LonelogSettings): Decorati
 			for (let index = 0; index < lines.length; index++) {
 				const line = lines[index]!;
 				const isBlock = allBlocks.some(b => line.from >= b.from && line.to <= b.to);
-				processLineDecorations(line, tokenLines[index] || [], decorations, settings, isBlock);
+				processLineDecorations(line, tokenLines[index] || [], decorations, settings, isBlock, onEnableAddon);
 			}
 		} else {
 			// Filter blocks that overlap with the visible range
@@ -246,7 +260,7 @@ function buildDecorations(view: EditorView, settings: LonelogSettings): Decorati
 				getParserOptions(settings)
 			);
 				for (let index = 0; index < lines.length; index++) {
-					processLineDecorations(lines[index]!, tokenLines[index] || [], decorations, settings, true);
+					processLineDecorations(lines[index]!, tokenLines[index] || [], decorations, settings, true, onEnableAddon);
 				}
 			}
 		}
@@ -268,7 +282,8 @@ function processLineDecorations(
 	tokens: Token[],
 	decorations: Array<Range<Decoration>>,
 	settings: LonelogSettings,
-	isBlock: boolean
+	isBlock: boolean,
+	onEnableAddon: EnableDiceNotationAddon
 ): void {
 	const lineText = line.text;
 
@@ -297,7 +312,7 @@ function processLineDecorations(
 	const trimmedLine = asString(lineText).trimStart().toLowerCase();
 	if (
 		settings.enableDiceRoller &&
-		(trimmedLine.startsWith("d:") ||
+		(/^d(?:\([^)]+\))?:/.test(trimmedLine) ||
 			trimmedLine.startsWith("?") ||
 			trimmedLine.startsWith("tbl:") ||
 			trimmedLine.startsWith("gen:") ||
@@ -318,17 +333,18 @@ function processLineDecorations(
 		} else {
 			// standard dice roller
 			const notation = DiceRoller.extractNotation(lineText);
+			const fullRollable = notation !== null && isValidDiceExpression(notation);
+			const simpleRollable = notation !== null && isValidSimpleDiceExpression(notation);
+			const requiresAddon = !settings.enableDiceNotationAddon && fullRollable && !simpleRollable;
 			const rollable = notation !== null && (
-				settings.enableDiceNotationAddon
-					? AdvancedDiceRoller.roll(notation) !== null
-					: DiceRoller.roll(notation) !== null
+				settings.enableDiceNotationAddon ? fullRollable : simpleRollable
 			);
-			if (notation !== null && rollable) {
+			if (notation !== null && (rollable || requiresAddon)) {
 				decorations.push({
 					from: line.to,
 					to: line.to,
 					value: Decoration.widget({
-						widget: new DiceWidget(notation, settings),
+						widget: new DiceWidget(notation, settings, requiresAddon, onEnableAddon),
 						side: 1,
 					}),
 				});
@@ -341,12 +357,15 @@ function processLineDecorations(
 // ViewPlugin
 // ---------------------------------------------------------------------------
 
-export const lonelogEditorPlugin = (settings: LonelogSettings) => ViewPlugin.fromClass(
+export const lonelogEditorPlugin = (
+	settings: LonelogSettings,
+	onEnableAddon: EnableDiceNotationAddon = () => {}
+) => ViewPlugin.fromClass(
 	class {
 		decorations: DecorationSet;
 
 		constructor(view: EditorView) {
-			this.decorations = buildDecorations(view, settings);
+			this.decorations = buildDecorations(view, settings, onEnableAddon);
 		}
 
 		update(update: ViewUpdate) {
@@ -355,7 +374,7 @@ export const lonelogEditorPlugin = (settings: LonelogSettings) => ViewPlugin.fro
 			if (update.view.composing) return;
 
 			if (update.docChanged || update.viewportChanged) {
-				this.decorations = buildDecorations(update.view, settings);
+				this.decorations = buildDecorations(update.view, settings, onEnableAddon);
 			}
 		}
 	},

@@ -7,7 +7,9 @@
 import { App, MarkdownPostProcessorContext, TFile } from "obsidian";
 import { tokenizeLines, getTokenClass, Token } from "./lonelog-tokenizer";
 import { DiceRoller } from "./dice-roller";
-import { AdvancedDiceRoller } from "./advanced-dice-roller";
+import { isValidDiceExpression, isValidSimpleDiceExpression } from "./dice-notation";
+import { EnableDiceNotationAddon, showDiceAddonRequiredNotice } from "./dice-addon-notice";
+import { t } from "../i18n/i18n";
 import { CardRoller } from "./card-roller";
 import { TableResolver } from "./table-resolver";
 import { RollManager } from "./roll-manager";
@@ -29,7 +31,8 @@ function renderLine(
 	container: HTMLElement,
 	ctx: MarkdownPostProcessorContext,
 	lineIndexInBlock: number, // 0 if not in a code block
-	blockEl: HTMLElement // The element that defines the context for line number mapping
+	blockEl: HTMLElement, // The element that defines the context for line number mapping
+	onEnableAddon: EnableDiceNotationAddon
 ): void {
 	const lineEl = container.createDiv({ cls: "ll-line" });
 
@@ -51,23 +54,30 @@ function renderLine(
 	
 	if (
 		settings.enableDiceRoller &&
-		(trimmedLine.startsWith("d:") ||
+		(/^d(?:\([^)]+\))?:/.test(trimmedLine) ||
 			trimmedLine.startsWith("?") ||
 			trimmedLine.startsWith("tbl:") ||
 			trimmedLine.startsWith("gen:") ||
 			isIndented)
 	) {
 		const notation = DiceRoller.extractNotation(rawLine);
+		const fullRollable = notation !== null && isValidDiceExpression(notation);
+		const simpleRollable = notation !== null && isValidSimpleDiceExpression(notation);
+		const requiresAddon = !settings.enableDiceNotationAddon && fullRollable && !simpleRollable;
 		const rollable = notation !== null && (
-			settings.enableDiceNotationAddon
-				? AdvancedDiceRoller.roll(notation) !== null
-				: DiceRoller.roll(notation) !== null
+			settings.enableDiceNotationAddon ? fullRollable : simpleRollable
 		);
-		if (notation !== null && rollable) {
+		if (notation !== null && (rollable || requiresAddon)) {
 			const btn = lineEl.createSpan({
 				cls: "lonelog-dice-widget",
 				text: "🎲",
-				attr: { title: `Roll ${notation} (inserts result)`, role: "button", tabindex: "0" },
+				attr: {
+					title: requiresAddon
+						? t("notices.dice-addon-required")
+						: `Roll ${notation} (inserts result)`,
+					role: "button",
+					tabindex: "0",
+				},
 			});
 
 			const doRoll = async (): Promise<void> => {
@@ -124,15 +134,22 @@ function renderLine(
 				});
 			};
 
+			const startRoll = (): void => {
+				if (requiresAddon && !settings.enableDiceNotationAddon) {
+					showDiceAddonRequiredNotice(onEnableAddon, () => doRoll());
+					return;
+				}
+				void doRoll();
+			};
 			btn.addEventListener("click", (e) => {
 				e.stopPropagation();
-				void doRoll();
+				startRoll();
 			});
 			btn.addEventListener("keydown", (e: KeyboardEvent) => {
 				if (e.key === "Enter" || e.key === " ") {
 					e.preventDefault();
 					e.stopPropagation();
-					void doRoll();
+					startRoll();
 				}
 			});
 		}
@@ -192,7 +209,11 @@ function renderLine(
 /**
  * Markdown code block processor for ```lonelog blocks.
  */
-export const lonelogBlockProcessor = (app: App, settings: LonelogSettings) => (
+export const lonelogBlockProcessor = (
+	app: App,
+	settings: LonelogSettings,
+	onEnableAddon: EnableDiceNotationAddon = () => {}
+) => (
 	source: string,
 	el: HTMLElement,
 	ctx: MarkdownPostProcessorContext
@@ -208,7 +229,7 @@ export const lonelogBlockProcessor = (app: App, settings: LonelogSettings) => (
 
 	lines.forEach((rawLine, index) => {
 		// In a code block, line 0 is the fence, so first content line is offset 1
-		renderLine(app, settings, rawLine, tokenLines[index] || [], pre, ctx, index + 1, el);
+		renderLine(app, settings, rawLine, tokenLines[index] || [], pre, ctx, index + 1, el, onEnableAddon);
 	});
 };
 
@@ -216,7 +237,11 @@ export const lonelogBlockProcessor = (app: App, settings: LonelogSettings) => (
  * Global Markdown post-processor for standard document elements.
  * Scans paragraphs, list items, etc. for Lonelog notation.
  */
-export const lonelogGlobalProcessor = (app: App, settings: LonelogSettings) => (
+export const lonelogGlobalProcessor = (
+	app: App,
+	settings: LonelogSettings,
+	onEnableAddon: EnableDiceNotationAddon = () => {}
+) => (
 	el: HTMLElement,
 	ctx: MarkdownPostProcessorContext
 ): void => {
@@ -227,9 +252,9 @@ export const lonelogGlobalProcessor = (app: App, settings: LonelogSettings) => (
 	const targets = el.querySelectorAll("p, li, blockquote");
 	if (targets.length === 0 && (el.tagName === "P" || el.tagName === "LI" || el.tagName === "BLOCKQUOTE")) {
 		// el itself might be a target depending on how Obsidian calls the processor
-		processTarget(el, app, settings, ctx);
+		processTarget(el, app, settings, ctx, onEnableAddon);
 	} else {
-		targets.forEach(target => processTarget(target as HTMLElement, app, settings, ctx));
+		targets.forEach(target => processTarget(target as HTMLElement, app, settings, ctx, onEnableAddon));
 	}
 };
 
@@ -237,7 +262,8 @@ function processTarget(
 	target: HTMLElement,
 	app: App,
 	settings: LonelogSettings,
-	ctx: MarkdownPostProcessorContext
+	ctx: MarkdownPostProcessorContext,
+	onEnableAddon: EnableDiceNotationAddon
 ): void {
 	// Only process if the text content starts with a Lonelog symbol or contains inline tags
 	const text = typeof target.innerText === "string" ? target.innerText : target.textContent ?? "";
@@ -259,6 +285,6 @@ function processTarget(
 		// For global elements, we don't have a simple "index in block".
 		// We'll pass 0 and rely on sectionInfo for the start.
 		// Note: SectionInfo for a paragraph returns the line index of the paragraph.
-		renderLine(app, settings, line, tokenLines[idx] || [], target, ctx, 0, target);
+		renderLine(app, settings, line, tokenLines[idx] || [], target, ctx, 0, target, onEnableAddon);
 	});
 }

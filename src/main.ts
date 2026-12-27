@@ -44,17 +44,17 @@ export default class LonelogPlugin extends Plugin {
 		if (this.settings.enableReadingHighlighting) {
 			this.registerMarkdownCodeBlockProcessor(
 				"lonelog",
-				lonelogBlockProcessor(this.app, this.settings)
+				lonelogBlockProcessor(this.app, this.settings, () => this.enableDiceNotationAddon())
 			);
 			this.registerMarkdownCodeBlockProcessor(
 				"partylog",
-				lonelogBlockProcessor(this.app, this.settings)
+				lonelogBlockProcessor(this.app, this.settings, () => this.enableDiceNotationAddon())
 			);
 
 			// Register global notation processor if enabled
 			if (this.settings.enableGlobalNotation) {
 				this.registerMarkdownPostProcessor(
-					lonelogGlobalProcessor(this.app, this.settings)
+					lonelogGlobalProcessor(this.app, this.settings, () => this.enableDiceNotationAddon())
 				);
 			}
 		}
@@ -63,7 +63,9 @@ export default class LonelogPlugin extends Plugin {
 
 		// Register editor syntax highlighting (if enabled)
 		if (this.settings.enableEditorHighlighting) {
-			this.registerEditorExtension(lonelogEditorPlugin(this.settings));
+			this.registerEditorExtension(
+				lonelogEditorPlugin(this.settings, () => this.enableDiceNotationAddon())
+			);
 		}
 
 		// Register views
@@ -190,6 +192,13 @@ export default class LonelogPlugin extends Plugin {
 			DEFAULT_SETTINGS,
 			await this.loadData() as Partial<LonelogSettings>
 		);
+	}
+
+	async enableDiceNotationAddon(): Promise<void> {
+		if (this.settings.enableDiceNotationAddon) return;
+		this.settings.enableDiceNotationAddon = true;
+		await this.saveSettings();
+		this.app.workspace.trigger("layout-change");
 	}
 
 	async saveSettings() {

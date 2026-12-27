@@ -2239,3 +2239,7 @@ If your plugin does not need CSS, delete this file.
 		width: auto;
 	}
 }
+
+.lonelog-notice-button {
+	margin-top: 8px;
+}
