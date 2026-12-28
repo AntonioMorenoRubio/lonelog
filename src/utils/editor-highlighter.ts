@@ -308,6 +308,20 @@ function processLineDecorations(
 		});
 	}
 
+	// Card draws are independent of the dice roller setting.
+	const cardRequests = settings.enableCardAddon ? CardRoller.extractCardRequests(lineText) : [];
+	if (cardRequests.length > 0) {
+		decorations.push({
+			from: line.to,
+			to: line.to,
+			value: Decoration.widget({
+				widget: new CardWidget(cardRequests.map(c => c.original).join(", "), lineText, settings),
+				side: 1,
+			}),
+		});
+		return;
+	}
+
 	// Check for rollable line (d:, ?, tbl:, or gen:)
 	const trimmedLine = asString(lineText).trimStart().toLowerCase();
 	if (
@@ -319,36 +333,23 @@ function processLineDecorations(
 			lineText.startsWith(" ") || 
 			lineText.startsWith("\t"))
 	) {
-		const cardRequests = settings.enableCardAddon ? CardRoller.extractCardRequests(lineText) : [];
-		if (cardRequests.length > 0) {
-			// Card draw requested
+		// standard dice roller
+		const notation = DiceRoller.extractNotation(lineText);
+		const fullRollable = notation !== null && isValidDiceExpression(notation);
+		const simpleRollable = notation !== null && isValidSimpleDiceExpression(notation);
+		const requiresAddon = !settings.enableDiceNotationAddon && fullRollable && !simpleRollable;
+		const rollable = notation !== null && (
+			settings.enableDiceNotationAddon ? fullRollable : simpleRollable
+		);
+		if (notation !== null && (rollable || requiresAddon)) {
 			decorations.push({
 				from: line.to,
 				to: line.to,
 				value: Decoration.widget({
-					widget: new CardWidget(cardRequests.map(c => c.original).join(", "), lineText, settings),
+					widget: new DiceWidget(notation, settings, requiresAddon, onEnableAddon),
 					side: 1,
 				}),
 			});
-		} else {
-			// standard dice roller
-			const notation = DiceRoller.extractNotation(lineText);
-			const fullRollable = notation !== null && isValidDiceExpression(notation);
-			const simpleRollable = notation !== null && isValidSimpleDiceExpression(notation);
-			const requiresAddon = !settings.enableDiceNotationAddon && fullRollable && !simpleRollable;
-			const rollable = notation !== null && (
-				settings.enableDiceNotationAddon ? fullRollable : simpleRollable
-			);
-			if (notation !== null && (rollable || requiresAddon)) {
-				decorations.push({
-					from: line.to,
-					to: line.to,
-					value: Decoration.widget({
-						widget: new DiceWidget(notation, settings, requiresAddon, onEnableAddon),
-						side: 1,
-					}),
-				});
-			}
 		}
 	}
 }

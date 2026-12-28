@@ -1,6 +1,7 @@
 import {
 	NotationParser,
 	ParsedCombatEncounter,
+	ParsedDeck,
 	ParsedEntity,
 	ParsedEventDeclaration,
 	ParsedItem,
@@ -195,6 +196,7 @@ export interface PartylogParsedDocument {
 	wealthByOwner: Map<string, Map<string, string>>;
 	progress: ParsedProgress[];
 	combat: ParsedCombatEncounter[];
+	decks: Map<string, ParsedDeck>;
 	timeline: PartylogTimelineEntry[];
 	roster: Map<string, PartylogRosterEntry>;
 	partyResources: Map<string, PartylogResourceState>;
@@ -243,7 +245,7 @@ interface PartylogParseState {
 	authorityBySession: Map<string, { hasWorldEvent: boolean; hasQuestion: boolean; line: number }>;
 }
 
-const TAG_RE = /\[(#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Party|Faction|Goal|Quest|Loot|Advance|OOC)):[^\]]*\]/g;
+const TAG_RE = /\[(#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Deck|Party|Faction|Goal|Quest|Loot|Advance|OOC)):[^\]]*\]/g;
 
 export class PartylogParser {
 	static parse(content: string, options?: ParserOptions): PartylogParsedDocument {
@@ -266,6 +268,7 @@ export class PartylogParser {
 			wealthByOwner: base.wealthByOwner,
 			progress: base.progress,
 			combat: base.combat,
+			decks: base.decks,
 			timeline: parsedBlocks.timeline,
 			roster,
 			partyResources: parsedBlocks.partyResources,

@@ -497,7 +497,8 @@ export class LonelogSettingTab extends PluginSettingTab {
 					.addOption("lonelog-thread-view", t("views.thread-title"))
 					.addOption("lonelog-scene-nav", t("views.scene-title"))
 					.addOption("lonelog-combat-view", t("views.combat-tracker-title"))
-					.addOption("lonelog-partylog-dashboard", t("views.partylog-dashboard-title"));
+					.addOption("lonelog-partylog-dashboard", t("views.partylog-dashboard-title"))
+					.addOption("lonelog-deck-view", t("views.decks-title"));
 
 				dropdown
 					.setValue(this.plugin.settings.defaultRibbonView)

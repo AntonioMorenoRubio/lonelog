@@ -8,6 +8,7 @@ import {
 	parseSessionHeaderLine,
 	type ParserOptions,
 } from "./parser";
+import { findCardIdentitySpans } from "./card-notation";
 
 // ---------------------------------------------------------------------------
 // Token types and patterns
@@ -36,6 +37,8 @@ export type TokenType =
 	| "resources-block" // [RESOURCES] at line start
 	| "inventory"   // [Inv:...] tag
 	| "wealth"      // [Wealth:...] tag
+	| "deck"        // [Deck:...] tag
+	| "card"        // card identity after = (Qs, M16r, ACu)
 	| "text";       // plain text
 
 export interface Token {
@@ -79,14 +82,15 @@ const LINE_START_PATTERNS: Array<{ pattern: RegExp; type: Exclude<TokenType, "re
 const RESULT_ARROW_RE = /->/g;
 
 /** Bracket tag pattern — supports multi-line and inline update suffix like [Clock:Name 0/6 ->2/6] or [Track:Name 1.5/10] */
-const BRACKET_TAG_RE = /\[(?:#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Party|Faction|Goal|Quest|Loot|Advance|OOC)):[^\]]*(?:->\s*[\d./]+)?\]/g;
-const MULTILINE_TAG_START_RE = /\[(#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Party|Faction|Goal|Quest|Loot|Advance|OOC)):/i;
+const BRACKET_TAG_RE = /\[(?:#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Deck|Party|Faction|Goal|Quest|Loot|Advance|OOC)):[^\]]*(?:->\s*[\d./]+)?\]/g;
+const MULTILINE_TAG_START_RE = /\[(#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Deck|Party|Faction|Goal|Quest|Loot|Advance|OOC)):/i;
 
 function getTagTokenType(tagText: string): TokenType {
 	if (tagText.startsWith("[F:") || tagText.startsWith("[#F:")) return "foe";
 	if (tagText.startsWith("[R:") || tagText.startsWith("[#R:")) return "room";
 	if (tagText.startsWith("[Inv:") || tagText.startsWith("[#Inv:")) return "inventory";
 	if (tagText.startsWith("[Wealth:") || tagText.startsWith("[#Wealth:")) return "wealth";
+	if (tagText.startsWith("[Deck:") || tagText.startsWith("[#Deck:")) return "deck";
 	return "tag";
 }
 
@@ -195,6 +199,19 @@ function isInsideTag(index: number, tags: InlineTokenMatch[]): boolean {
 	return tags.some((tag) => index >= tag.start && index < tag.end);
 }
 
+function buildCardIdentityTokens(lineText: string, tagTokens: InlineTokenMatch[]): InlineTokenMatch[] {
+	const tokens: InlineTokenMatch[] = [];
+	for (const span of findCardIdentitySpans(lineText)) {
+		if (isInsideTag(span.start, tagTokens)) continue;
+		tokens.push({
+			start: span.start,
+			end: span.end,
+			type: "card",
+		});
+	}
+	return tokens;
+}
+
 function buildResultArrowTokens(
 	lineText: string,
 	lineType: TokenType | null,
@@ -295,6 +312,7 @@ function tokenizeStandaloneLine(lineText: string, options?: ParserOptions): Toke
 	const segments = buildBaseSegments(lineText, lineType, compactTokens);
 	const inlineTokens = [
 		...tagTokens,
+		...buildCardIdentityTokens(lineText, tagTokens),
 		...buildResultArrowTokens(lineText, lineType, segments, tagTokens),
 	];
 

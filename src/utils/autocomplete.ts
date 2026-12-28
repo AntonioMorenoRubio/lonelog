@@ -18,7 +18,7 @@ import type LonelogPlugin from "../main";
 
 interface TagSuggestion {
 	name: string;
-	type: "npc" | "location" | "thread" | "pc" | "clock" | "track" | "timer" | "room" | "inventory" | "wealth" | "foe";
+	type: "npc" | "location" | "thread" | "pc" | "clock" | "track" | "timer" | "room" | "inventory" | "wealth" | "deck" | "foe";
 	tags?: string[];
 	current?: number;
 	max?: number;
@@ -59,7 +59,7 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 		const beforeCursor = line.substring(0, cursor.ch);
 
 		// Single regex for all tags supporting optional '#' prefix
-		const tagMatch = beforeCursor.match(/\[(#)?(N|L|Thread|PC|E|Clock|Track|Timer|R|Inv|Wealth|F):([^\]|]*)$/i);
+		const tagMatch = beforeCursor.match(/\[(#)?(N|L|Thread|PC|E|Clock|Track|Timer|R|Inv|Wealth|Deck|F):([^\]|]*)$/i);
 		if (tagMatch) {
 			const query = tagMatch[3] || "";
 			const start = cursor.ch - query.length;
@@ -139,6 +139,8 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 			return this.getInventorySuggestions(query);
 		} else if (/\[(#)?Wealth:[^\]|]*$/i.test(beforeCursor)) {
 			return this.getWealthSuggestions(query);
+		} else if (/\[(#)?Deck:[^\]|]*$/i.test(beforeCursor)) {
+			return this.getDeckSuggestions(query);
 		} else if (/\[(#)?F:[^\]|]*$/i.test(beforeCursor)) {
 			return this.getFoeSuggestions(query, context.start.line);
 		}
@@ -364,6 +366,31 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 	}
 
 	/**
+	 * Get Deck suggestions
+	 */
+	private getDeckSuggestions(query: string): TagSuggestion[] {
+		if (!this.parsedElements) return [];
+
+		const suggestions: TagSuggestion[] = [];
+
+		for (const [name, deck] of this.parsedElements.decks.entries()) {
+			if (query === "" || name.toLowerCase().includes(query)) {
+				let displayText = name;
+				if (deck.count !== undefined) displayText += ` [×${deck.count}]`;
+				if (deck.out.length > 0) displayText += ` (out: ${deck.out.join(", ")})`;
+
+				suggestions.push({
+					name,
+					type: "deck",
+					displayText,
+				});
+			}
+		}
+
+		return this.sortSuggestions(suggestions, query);
+	}
+
+	/**
 	 * Get Foe suggestions
 	 */
 	private getFoeSuggestions(query: string, cursorLine: number): TagSuggestion[] {
@@ -445,7 +472,7 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 
 		// Name and type
 		const nameEl = container.createDiv({ cls: "lonelog-suggestion-name" });
-		nameEl.setText(suggestion.type === "room" ? suggestion.displayText : suggestion.name);
+		nameEl.setText(suggestion.type === "room" || suggestion.type === "deck" ? suggestion.displayText : suggestion.name);
 
 		// Tags/state info or progress info
 		if (suggestion.tags && suggestion.tags.length > 0) {
@@ -525,6 +552,7 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 					break;
 				case "inventory":
 				case "wealth":
+				case "deck":
 					insertion = `${suggestion.name}`;
 					break;
 			}

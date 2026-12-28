@@ -14,6 +14,7 @@ import { DASHBOARD_VIEW_TYPE, DashboardView } from "ui/dashboard-view";
 import { CombatTrackerView, COMBAT_VIEW_TYPE } from "./ui/combat-view";
 import { DungeonStatusView, DUNGEON_VIEW_TYPE } from "./ui/dungeon-view";
 import { ResourceStatusView, RESOURCE_VIEW_TYPE } from "./ui/resource-view";
+import { DeckView, DECK_VIEW_TYPE } from "./ui/deck-view";
 import { PartylogDashboardView, PARTYLOG_DASHBOARD_VIEW_TYPE } from "./ui/partylog-dashboard-view";
 import { lonelogBlockProcessor, lonelogGlobalProcessor } from "./utils/reading-highlighter";
 import { lonelogEditorPlugin } from "./utils/editor-highlighter";
@@ -99,6 +100,10 @@ export default class LonelogPlugin extends Plugin {
 			(leaf) => new ResourceStatusView(leaf, this)
 		);
 		this.registerView(
+			DECK_VIEW_TYPE,
+			(leaf) => new DeckView(leaf, this)
+		);
+		this.registerView(
 			PARTYLOG_DASHBOARD_VIEW_TYPE,
 			(leaf) => new PartylogDashboardView(leaf, this)
 		);
@@ -111,6 +116,7 @@ export default class LonelogPlugin extends Plugin {
 		this.app.workspace.detachLeavesOfType(COMBAT_VIEW_TYPE);
 		this.app.workspace.detachLeavesOfType(DUNGEON_VIEW_TYPE);
 		this.app.workspace.detachLeavesOfType(RESOURCE_VIEW_TYPE);
+		this.app.workspace.detachLeavesOfType(DECK_VIEW_TYPE);
 		this.app.workspace.detachLeavesOfType(PARTYLOG_DASHBOARD_VIEW_TYPE);
 
 		// Register auto-completion
@@ -121,7 +127,8 @@ export default class LonelogPlugin extends Plugin {
 		const ribbonIconEl = this.addRibbonIcon("layout-list", "Lonelog views", (evt: MouseEvent) => {
 			const defaultView = this.settings.defaultRibbonView;
 			const partylogDisabled = defaultView === PARTYLOG_DASHBOARD_VIEW_TYPE && !this.settings.enablePartylogAddon;
-			if (defaultView && !partylogDisabled) {
+			const cardsDisabled = defaultView === DECK_VIEW_TYPE && !this.settings.enableCardAddon;
+			if (defaultView && !partylogDisabled && !cardsDisabled) {
 				// Left click with default set: activate it
 				void this.activateView(defaultView);
 			} else {
@@ -579,6 +586,15 @@ export default class LonelogPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "open-decks",
+			name: t("commands.open-decks"),
+			callback: () => {
+				if (!this.settings.enableCardAddon) return;
+				void this.activateView(DECK_VIEW_TYPE);
+			},
+		});
+
+		this.addCommand({
 			id: "open-view-selector",
 			name: t("commands.open-view-selector"),
 			callback: () => {
@@ -639,6 +655,14 @@ export default class LonelogPlugin extends Plugin {
 			{ id: DUNGEON_VIEW_TYPE, name: t("views.dungeon-title"), icon: "map" },
 			{ id: RESOURCE_VIEW_TYPE, name: t("views.resources-header"), icon: "coins" },
 		];
+
+		if (this.settings.enableCardAddon) {
+			views.push({
+				id: DECK_VIEW_TYPE,
+				name: t("views.decks-title"),
+				icon: "layers",
+			});
+		}
 
 		if (this.settings.enablePartylogAddon) {
 			views.push({

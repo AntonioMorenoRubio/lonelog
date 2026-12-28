@@ -17,6 +17,9 @@ import {
 	parseInventoryTag,
 } from "./inventory-syntax";
 import { parseWealthTags } from "./wealth-syntax";
+import { parseDeckTags, type ParsedDeck } from "./deck-syntax";
+
+export type { ParsedDeck } from "./deck-syntax";
 import { applyRoomTag, parseRoomTag } from "./room-syntax";
 import {
 	parseCombatContent,
@@ -400,6 +403,7 @@ export interface ParsedElements {
 	inventory: Map<string, ParsedItem>;
 	wealth: Map<string, string>; // Legacy flattened/current wealth state
 	wealthByOwner: Map<string, Map<string, string>>; // Owner -> currency -> amount ("" = legacy ownerless)
+	decks: Map<string, ParsedDeck>;
 	progress: ParsedProgress[];
 	events: ParsedEventDeclaration[];
 	sessions: ParsedSession[];
@@ -490,9 +494,10 @@ export class NotationParser {
 		const parsedWealth = parseWealthTags(scopedContent);
 		const wealth = parsedWealth.wealth;
 		const wealthByOwner = parsedWealth.wealthByOwner;
+		const decks = parseDeckTags(scopedContent);
 
 		const result: ParsedElements = {
-			npcs, locations, events, threads, pcs, rooms, progress, sessions, combat, inventory, wealth, wealthByOwner
+			npcs, locations, events, threads, pcs, rooms, progress, sessions, combat, inventory, wealth, wealthByOwner, decks
 		};
 
 		// Update cache

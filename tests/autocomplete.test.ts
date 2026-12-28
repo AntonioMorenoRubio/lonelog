@@ -224,6 +224,32 @@ describe("LonelogAutoComplete combat foe isolation", () => {
 		expect(setCursor).toHaveBeenCalledWith({ line: 2, ch: 4 });
 	});
 
+	test("suggests deck tags with their current count", () => {
+		const content = [
+			"[Deck:Main|×51|out:Qs]",
+			"[Deck:Fate|×22]",
+			"[Deck:",
+		].join("\n");
+		const autoComplete = new LonelogAutoComplete(
+			{} as never,
+			createPlugin({ enableCardAddon: true })
+		);
+		const results = getSuggestionResults(autoComplete, content, 2);
+		expect(Array.isArray(results)).toBe(true);
+		const suggestions = results as Array<{ name: string; type: string; displayText: string }>;
+		expect(suggestions).toHaveLength(2);
+		expect(suggestions[0]).toMatchObject({
+			name: "Fate",
+			type: "deck",
+			displayText: "Fate [×22]",
+		});
+		expect(suggestions[1]).toMatchObject({
+			name: "Main",
+			type: "deck",
+			displayText: "Main [×51] (out: Qs)",
+		});
+	});
+
 	test("renders room suggestions with prefix, description and statuses", () => {
 		const content = [
 			"[R:3|status:cleared, looted|library|exits:N R2]",

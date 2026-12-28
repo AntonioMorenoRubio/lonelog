@@ -105,6 +105,9 @@ export class DashboardView extends ItemView {
 
 		// Resources Section
 		this.renderResources(rightCol);
+
+		// Decks Section
+		this.renderDecks(rightCol);
 		
 		// Entities Section (NPCs, Locations, Threads)
 		this.renderEntities(rightCol);
@@ -396,6 +399,30 @@ export class DashboardView extends ItemView {
 				}
 			});
 		}
+	}
+
+	private renderDecks(container: HTMLElement): void {
+		if (!this.plugin.settings.enableCardAddon) return;
+		if (!this.elements || this.elements.decks.size === 0) return;
+
+		const section = container.createDiv({ cls: "ll-dashboard-section" });
+		section.createEl("h2", { text: t("views.decks-header") });
+
+		const list = section.createDiv({ cls: "ll-entity-list" });
+		this.elements.decks.forEach(deck => {
+			const item = list.createDiv({ cls: "ll-entity-item" });
+			item.createSpan({ text: deck.name, cls: "ll-entity-name" });
+			if (deck.count !== undefined) {
+				item.createSpan({ text: `×${deck.count}`, cls: "ll-thread-status" });
+			}
+			if (deck.out.length > 0) {
+				item.createDiv({
+					text: `${t("views.deck-out")}: ${deck.out.join(", ")}`,
+					cls: "ll-deck-out",
+				});
+			}
+			item.addEventListener("click", () => this.jumpToLine(deck.lastMention));
+		});
 	}
 
 	private renderEntities(container: HTMLElement): void {

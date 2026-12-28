@@ -1,10 +1,12 @@
 import type { App, TFile } from "obsidian";
 import type { LonelogSettings } from "./settings";
-import { NotationParser, type ParsedElements, type ParsedItem, type ParsedProgress, type ParsedRoom } from "./utils/parser";
+import { NotationParser, type ParsedDeck, type ParsedElements, type ParsedItem, type ParsedProgress, type ParsedRoom } from "./utils/parser";
 import { applyThreadOperations, normalizeLegacyTag, parseTagForReading } from "./utils/tag-syntax";
 import { tokenizeLine, tokenizeLines, type Token } from "./utils/lonelog-tokenizer";
 import { PartylogParser, type PartylogParsedDocument } from "./utils/partylog-parser";
 import { normalizeRoomExit, serializeRoomTag } from "./utils/room-syntax";
+import { serializeDeckTag } from "./utils/deck-syntax";
+import { describeCard } from "./utils/card-notation";
 
 export const LONELOG_API_VERSION = "1" as const;
 export const LONELOG_API_ERROR_CODES = {
@@ -22,6 +24,7 @@ const VIEW_TYPES = {
 	combat: "lonelog-combat-view",
 	dungeon: "lonelog-dungeon-view",
 	resources: "lonelog-resource-view",
+	decks: "lonelog-deck-view",
 	partylogDashboard: "lonelog-partylog-dashboard",
 } as const;
 
@@ -108,6 +111,14 @@ export interface LonelogApiEventMap {
 		updated: boolean;
 		inserted: boolean;
 		input: LonelogApiWealthCurrencyInput;
+	};
+	"cards-deck-upserted": {
+		target: "content" | "file";
+		file?: TFile;
+		tag: string;
+		updated: boolean;
+		inserted: boolean;
+		input: LonelogApiDeckTagInput;
 	};
 	"dungeon-room-upserted": {
 		target: "content" | "file";
@@ -308,6 +319,22 @@ export interface LonelogApi {
 			closeEncounterByIdInFile(file: TFile, encounterId: string): Promise<LonelogApiMutationResult<string>>;
 		};
 	};
+	cards: {
+		parseContent(content: string): ParsedElements["decks"];
+		parseFile(file: TFile): Promise<ParsedElements["decks"]>;
+		listDecks(content: string): ParsedDeck[];
+		getDeck(content: string, name: string): ParsedDeck | null;
+		isEnabled(): boolean;
+		openView(): Promise<void>;
+		serialize: {
+			deckTag(input: LonelogApiDeckTagInput): string;
+			cardName(code: string): string | null;
+		};
+		mutate: {
+			upsertDeckInContent(content: string, input: LonelogApiDeckTagInput): LonelogApiMutationResult<string>;
+			upsertDeckInFile(file: TFile, input: LonelogApiDeckTagInput): Promise<LonelogApiMutationResult<string>>;
+		};
+	};
 	progress: {
 		parseContent(content: string): ParsedElements["progress"];
 		parseFile(file: TFile): Promise<ParsedElements["progress"]>;
@@ -403,6 +430,7 @@ export interface LonelogApi {
 		openCombatTracker(): Promise<void>;
 		openDungeonStatus(): Promise<void>;
 		openResources(): Promise<void>;
+		openDecks(): Promise<void>;
 		openPartylogDashboard(): Promise<void>;
 		openViewSelector(): void;
 	};
@@ -420,6 +448,7 @@ export interface LonelogApiCapabilities {
 		dungeon: true;
 		resources: true;
 		combat: true;
+		cards: true;
 		progress: true;
 		partylog: true;
 	};
@@ -453,6 +482,7 @@ export interface LonelogApiCapabilities {
 		combatCombatantRemoved: true;
 		combatRoundAdvanced: true;
 		combatEncounterClosed: true;
+		cardsDeckUpserted: true;
 	};
 	json: {
 		lonelog: true;
@@ -481,6 +511,7 @@ export interface LonelogApiCapabilities {
 		combatTracker: true;
 		dungeonStatus: true;
 		resources: true;
+		decks: true;
 		partylogDashboard: true;
 		viewSelector: true;
 	};
@@ -500,6 +531,7 @@ export interface LonelogApiLonelogJsonDocument {
 	rooms: ParsedElements["rooms"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	inventory: ParsedElements["inventory"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	wealth: Array<{ currency: string; amount: string; owner?: string }>;
+	decks: ParsedElements["decks"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	progress: ParsedProgress[];
 	sessions: ParsedElements["sessions"];
 	combat: Array<{
@@ -528,6 +560,7 @@ export interface LonelogApiPartylogJsonDocument {
 	rooms: PartylogParsedDocument["rooms"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	inventory: PartylogParsedDocument["inventory"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	wealth: Array<{ currency: string; amount: string; owner?: string }>;
+	decks: ParsedElements["decks"] extends Map<unknown, infer TValue> ? TValue[] : never;
 	progress: PartylogParsedDocument["progress"];
 	combat: LonelogApiLonelogJsonDocument["combat"];
 	timeline: PartylogParsedDocument["timeline"];
@@ -619,6 +652,12 @@ export interface LonelogApiInventoryMoveInput {
 export interface LonelogApiWealthTagInput {
 	owner: string;
 	currencies: Record<string, string | number>;
+}
+
+export interface LonelogApiDeckTagInput {
+	name: string;
+	count?: number;
+	out?: string[];
 }
 
 export interface LonelogApiWealthCurrencyInput {
@@ -779,6 +818,7 @@ function getModuleInfo(): Record<string, LonelogApiModuleInfo> {
 		dungeon: { name: "dungeon", version: "1", stability: "stable", deprecated: false, replacement: null },
 		resources: { name: "resources", version: "1", stability: "stable", deprecated: false, replacement: null },
 		combat: { name: "combat", version: "1", stability: "stable", deprecated: false, replacement: null },
+		cards: { name: "cards", version: "1", stability: "stable", deprecated: false, replacement: null },
 		progress: { name: "progress", version: "1", stability: "stable", deprecated: false, replacement: null },
 		partylog: { name: "partylog", version: "1", stability: "stable", deprecated: false, replacement: null },
 		info: { name: "info", version: "1", stability: "stable", deprecated: false, replacement: null },
@@ -1102,6 +1142,7 @@ function toLonelogJson(parsed: ParsedElements): LonelogApiLonelogJsonDocument {
 		rooms: mapValuesToArray(parsed.rooms),
 		inventory: mapValuesToArray(parsed.inventory),
 		wealth: wealthByOwnerToArray(parsed.wealthByOwner),
+		decks: mapValuesToArray(parsed.decks),
 		progress: parsed.progress,
 		sessions: parsed.sessions,
 		combat: serializeCombatEncounters(parsed.combat),
@@ -1120,6 +1161,7 @@ function toPartylogJson(parsed: PartylogParsedDocument): LonelogApiPartylogJsonD
 		rooms: mapValuesToArray(parsed.rooms),
 		inventory: mapValuesToArray(parsed.inventory),
 		wealth: wealthByOwnerToArray(parsed.wealthByOwner),
+		decks: mapValuesToArray(parsed.decks),
 		progress: parsed.progress,
 		combat: serializeCombatEncounters(parsed.combat),
 		timeline: parsed.timeline,
@@ -1186,6 +1228,34 @@ function toAdapterSnapshot(content: string): LonelogApiAdapterSnapshot {
 function upsertRoomInContent(content: string, input: LonelogApiRoomTagInput): LonelogApiMutationResult<string> {
 	const tag = serializeRoomTag(input);
 	const regex = new RegExp(`\\[#?R:${escapeRegex(input.id)}(?=[\\s|\\]])[^\\]]*\\]`, "g");
+	const lastMatch = findLastMatch(content, regex);
+
+	if (!lastMatch) {
+		return {
+			content: appendLine(content, tag),
+			value: tag,
+			updated: false,
+			inserted: true,
+		};
+	}
+
+	const nextContent = `${content.slice(0, lastMatch.index)}${tag}${content.slice(lastMatch.index + lastMatch[0].length)}`;
+	return {
+		content: nextContent,
+		value: tag,
+		updated: true,
+		inserted: false,
+	};
+}
+
+function upsertDeckInContent(content: string, input: LonelogApiDeckTagInput): LonelogApiMutationResult<string> {
+	const existing = NotationParser.parse(content).decks.get(input.name);
+	const tag = serializeDeckTag({
+		name: input.name,
+		count: input.count ?? existing?.count,
+		out: input.out ?? (existing && existing.out.length > 0 ? existing.out : undefined),
+	});
+	const regex = new RegExp(`\\[#?Deck:${escapeRegex(input.name)}(?=[\\s|\\]])[^\\]]*\\]`, "g");
 	const lastMatch = findLastMatch(content, regex);
 
 	if (!lastMatch) {
@@ -1554,6 +1624,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						dungeon: true,
 						resources: true,
 						combat: true,
+						cards: true,
 						progress: true,
 						partylog: true,
 					},
@@ -1587,6 +1658,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						combatCombatantRemoved: true,
 						combatRoundAdvanced: true,
 						combatEncounterClosed: true,
+						cardsDeckUpserted: true,
 					},
 					json: {
 						lonelog: true,
@@ -1615,6 +1687,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						combatTracker: true,
 						dungeonStatus: true,
 						resources: true,
+						decks: true,
 						partylogDashboard: true,
 						viewSelector: true,
 					},
@@ -2299,6 +2372,62 @@ export function createLonelogApi(host: LonelogApiHost): {
 				},
 			},
 		},
+		cards: {
+			parseContent(content: string): ParsedElements["decks"] {
+				return NotationParser.parse(content).decks;
+			},
+			async parseFile(file: TFile): Promise<ParsedElements["decks"]> {
+				const content = await readMarkdownFile(host, file);
+				return NotationParser.parse(content).decks;
+			},
+			listDecks(content: string): ParsedDeck[] {
+				return mapValuesToArray(NotationParser.parse(content).decks);
+			},
+			getDeck(content: string, name: string): ParsedDeck | null {
+				return NotationParser.parse(content).decks.get(name) ?? null;
+			},
+			isEnabled(): boolean {
+				return host.settings.enableCardAddon;
+			},
+			openView(): Promise<void> {
+				return host.activateView(VIEW_TYPES.decks);
+			},
+			serialize: {
+				deckTag(input: LonelogApiDeckTagInput): string {
+					return serializeDeckTag(input);
+				},
+				cardName(code: string): string | null {
+					return describeCard(code);
+				},
+			},
+			mutate: {
+				upsertDeckInContent(content: string, input: LonelogApiDeckTagInput): LonelogApiMutationResult<string> {
+					const result = upsertDeckInContent(content, input);
+					events.trigger("cards-deck-upserted", {
+						target: "content",
+						tag: result.value,
+						updated: result.updated,
+						inserted: result.inserted,
+						input,
+					});
+					return result;
+				},
+				async upsertDeckInFile(file: TFile, input: LonelogApiDeckTagInput): Promise<LonelogApiMutationResult<string>> {
+					const content = await readMarkdownFile(host, file);
+					const result = upsertDeckInContent(content, input);
+					await writeMarkdownFile(host, file, result.content);
+					events.trigger("cards-deck-upserted", {
+						target: "file",
+						file,
+						tag: result.value,
+						updated: result.updated,
+						inserted: result.inserted,
+						input,
+					});
+					return result;
+				},
+			},
+		},
 		progress: {
 			parseContent(content: string): ParsedElements["progress"] {
 				return NotationParser.parse(content).progress;
@@ -2654,6 +2783,9 @@ export function createLonelogApi(host: LonelogApiHost): {
 			},
 			openResources(): Promise<void> {
 				return host.activateView(VIEW_TYPES.resources);
+			},
+			openDecks(): Promise<void> {
+				return host.activateView(VIEW_TYPES.decks);
 			},
 			openPartylogDashboard(): Promise<void> {
 				return host.activateView(VIEW_TYPES.partylogDashboard);
