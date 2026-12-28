@@ -1,7 +1,9 @@
 export default {
 	"notices": {
 		"dice-addon-required": "This roll requires the Dice Notation Add-on.",
-		"dice-addon-enable": "Enable Dice Notation Add-on"
+		"dice-addon-enable": "Enable Dice Notation Add-on",
+		"combat-isolation-on": "Combat autocomplete: current combat only",
+		"combat-isolation-off": "Combat autocomplete: all combats"
 	},
 	"commands": {
 		"insert-action": "Insert action (@)",
@@ -39,6 +41,7 @@ export default {
 		"insert-combat-block": "Insert combat block [combat]",
 		"insert-round-marker": "Insert round marker (rd#)",
 		"insert-foe-tag": "Insert foe tag [f:]",
+		"toggle-combat-foe-isolation": "Toggle combat foe isolation (current/all combats)",
 		"insert-room-tag": "Insert room tag [r:]",
 		"insert-dungeon-status": "Insert dungeon status [dungeon status]",
 		"open-dungeon-status": "Open dungeon status view",

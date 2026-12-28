@@ -19,6 +19,7 @@ import { lonelogBlockProcessor, lonelogGlobalProcessor } from "./utils/reading-h
 import { lonelogEditorPlugin } from "./utils/editor-highlighter";
 import { createLonelogApi, type LonelogApi } from "./api";
 import { NotationParser } from "./utils/parser";
+import { showCombatIsolationToast } from "./utils/combat-isolation-notice";
 
 export default class LonelogPlugin extends Plugin {
 	settings: LonelogSettings;
@@ -208,6 +209,12 @@ export default class LonelogPlugin extends Plugin {
 		this.apiInternal.emitSettingsChanged();
 	}
 
+	async toggleCombatFoeIsolation(): Promise<void> {
+		this.settings.isolateCombatFoes = !this.settings.isolateCombatFoes;
+		await this.saveSettings();
+		showCombatIsolationToast(this.settings.isolateCombatFoes);
+	}
+
 	registerCommands(): void {
 		// Single symbol commands
 		this.addCommand({
@@ -386,6 +393,16 @@ export default class LonelogPlugin extends Plugin {
 			name: t("commands.insert-foe-tag"),
 			editorCallback: (editor) => {
 				NotationCommands.insertFoeTag(editor, this.settings);
+			},
+		});
+
+		this.addCommand({
+			id: "toggle-combat-foe-isolation",
+			name: t("commands.toggle-combat-foe-isolation"),
+			// eslint-disable-next-line obsidianmd/commands/no-default-hotkeys -- requested default shortcut
+			hotkeys: [{ modifiers: ["Mod", "Alt"], key: "F" }],
+			callback: () => {
+				void this.toggleCombatFoeIsolation();
 			},
 		});
 

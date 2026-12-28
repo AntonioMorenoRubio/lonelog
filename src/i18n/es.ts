@@ -1,7 +1,9 @@
 export default {
 	"notices": {
 		"dice-addon-required": "Esta tirada requiere el add-on de Notación de Dados.",
-		"dice-addon-enable": "Activar add-on de Notación de Dados"
+		"dice-addon-enable": "Activar add-on de Notación de Dados",
+		"combat-isolation-on": "Autocompletado de combate: solo combate actual",
+		"combat-isolation-off": "Autocompletado de combate: todos los combates"
 	},
 	"commands": {
 		"insert-action": "Insertar acción (@)",
@@ -45,6 +47,7 @@ export default {
 		"insert-combat-block": "Insertar bloque de combate [combat]",
 		"insert-round-marker": "Insertar marcador de ronda (rd#)",
 		"insert-foe-tag": "Insertar etiqueta de enemigo [f:]",
+		"toggle-combat-foe-isolation": "Alternar aislamiento de enemigos en combate (actual/todos)",
 		"insert-room-tag": "Insertar etiqueta de habitación [r:]",
 		"insert-dungeon-status": "Insertar estado de mazmorra [dungeon status]",
 		"open-dungeon-status": "Abrir vista de estado de mazmorra",

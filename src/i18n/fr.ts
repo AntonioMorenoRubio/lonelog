@@ -1,7 +1,9 @@
 export default {
 	"notices": {
 		"dice-addon-required": "Ce lancer nécessite l'extension Notation de dés.",
-		"dice-addon-enable": "Activer l'extension Notation de dés"
+		"dice-addon-enable": "Activer l'extension Notation de dés",
+		"combat-isolation-on": "Autocomplétion de combat : combat actuel uniquement",
+		"combat-isolation-off": "Autocomplétion de combat : tous les combats"
 	},
 	"commands": {
 		"insert-action": "Insérer action (@)",
@@ -39,6 +41,7 @@ export default {
 		"insert-combat-block": "Insérer bloc de combat [combat]",
 		"insert-round-marker": "Insérer marqueur de tour (rd#)",
 		"insert-foe-tag": "Insérer balise adversaire [f:]",
+		"toggle-combat-foe-isolation": "Basculer l'isolation des adversaires en combat (actuel/tous)",
 		"insert-room-tag": "Insérer balise de pièce [r:]",
 		"insert-dungeon-status": "Insérer statut donjon [dungeon status]",
 		"open-dungeon-status": "Ouvrir la vue statut de donjon",
