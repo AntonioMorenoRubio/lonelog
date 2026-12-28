@@ -36,7 +36,6 @@ interface CardLinePrefix {
 }
 
 const CARD_PREFIX_RE = /^(\s*)(tbl|d|gen):(\s*)/i;
-const PLACEHOLDER_KEYWORDS = new Set(["draw", "deck", "card", "cards", "tarot"]);
 
 function cardFormatForPlaceholder(value: string): CardDrawFormat | null {
 	const lower = value.trim().toLowerCase();
