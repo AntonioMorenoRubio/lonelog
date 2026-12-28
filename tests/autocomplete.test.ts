@@ -95,7 +95,7 @@ describe("LonelogAutoComplete combat foe isolation", () => {
 
 		expect(suggestions).toHaveLength(1);
 		expect(suggestions[0]?.name).toBe("Goblin 1");
-		expect(suggestions[0]?.tags).toEqual(["HP 0", "dead"]);
+		expect(suggestions[0]?.tags).toEqual(["HP 0", "AC 12", "dead"]);
 	});
 
 	test("restricts foe suggestions to the active combat block when isolateCombatFoes is true", () => {

@@ -90,6 +90,8 @@ function getTagTokenType(tagText: string): TokenType {
 	return "tag";
 }
 
+const COMBAT_BLOCK_RE = /\[\/?COMBAT\]/gi;
+
 function buildInlineTagTokens(lineText: string): InlineTokenMatch[] {
 	const inlineTokens: InlineTokenMatch[] = [];
 	BRACKET_TAG_RE.lastIndex = 0;
@@ -101,6 +103,15 @@ function buildInlineTagTokens(lineText: string): InlineTokenMatch[] {
 			start: match.index,
 			end: match.index + tagText.length,
 			type: getTagTokenType(tagText),
+		});
+	}
+
+	COMBAT_BLOCK_RE.lastIndex = 0;
+	while ((match = COMBAT_BLOCK_RE.exec(lineText)) !== null) {
+		inlineTokens.push({
+			start: match.index,
+			end: match.index + match[0].length,
+			type: "combat-block",
 		});
 	}
 

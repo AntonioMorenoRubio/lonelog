@@ -40,6 +40,16 @@ describe("Tokenizer", () => {
 		}
 	});
 
+	test("recognizes combat blocks in scene headers, rounds and foe tags", () => {
+		const sceneTokens = tokenizeLine("### S5 *Warehouse ambush* [COMBAT]");
+		expect(sceneTokens[0]?.type).toBe("scene");
+		expect(sceneTokens.some((token) => token.type === "combat-block" && token.text === "[COMBAT]")).toBe(true);
+
+		const rosterTokens = tokenizeLine("Rd3 Roster: [PC:Alex|HP 3] [F:Boss|HP 4]");
+		expect(rosterTokens[0]?.type).toBe("round");
+		expect(rosterTokens.some((token) => token.type === "foe" && token.text === "[F:Boss|HP 4]")).toBe(true);
+	});
+
 	test("recognizes only exact lonelog and partylog code fences", () => {
 		expect(isLonelogFenceLine("```lonelog")).toBe(true);
 		expect(isLonelogFenceLine("```partylog")).toBe(true);
