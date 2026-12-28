@@ -627,6 +627,21 @@ describe("Lonelog public API", () => {
 			name: "Goblin",
 			stats: ["HP 4"],
 		})).toBe("[F:Goblin|HP 4]");
+		expect(api.combat.serialize.combatantTag({
+			type: "ally",
+			name: "Jordan",
+			stats: ["HP 8"],
+		})).toBe("[N:Jordan|HP 8]");
+		expect(api.combat.serialize.combatantTag({
+			type: "foe",
+			name: "Goblin",
+			stats: ["status:alert->dead"],
+		})).toBe("[F:Goblin|status:alert>dead]");
+		expect(api.combat.serialize.combatantTag({
+			type: "foe",
+			name: "Bandits×6",
+			stats: ["HP 4"],
+		})).toBe("[F:Bandits|×6|HP 4]");
 		expect(api.combat.serialize.roundLine(2)).toBe("Rd2");
 		expect(api.combat.serialize.closeBlock()).toBe("[/COMBAT]");
 
@@ -683,6 +698,34 @@ describe("Lonelog public API", () => {
 		expect(removedCombatantEvent).toHaveBeenCalledWith(expect.objectContaining({ name: "Goblin" }));
 		expect(roundEvent).toHaveBeenCalledWith(expect.objectContaining({ roundLine: "Rd2" }));
 		expect(closedEvent).toHaveBeenCalledWith(expect.objectContaining({ block: "[/COMBAT]" }));
+
+		const multi = [
+			"[COMBAT]",
+			"[F:Goblin|HP 4]",
+			"[/COMBAT]",
+			"[COMBAT]",
+			"[F:Orc|HP 8]",
+			"[/COMBAT]",
+		].join("\n");
+		const multiEncounters = api.combat.parseContent(multi);
+		const secondEncounterId = multiEncounters[1]?.id ?? "";
+		const addedToSecond = api.combat.mutate.addCombatantToEncounterInContent(multi, secondEncounterId, {
+			type: "foe",
+			name: "Warg",
+			stats: ["HP 6"],
+		});
+		expect(addedToSecond.content).toContain("[F:Orc|HP 8]\n[F:Warg|HP 6]\n[/COMBAT]");
+		expect(addedToSecond.content.split("[/COMBAT]")[0]).not.toContain("Warg");
+
+		const updatedInSecond = api.combat.mutate.updateCombatantInContent(multi, secondEncounterId, {
+			name: "Orc",
+			stats: ["HP 3"],
+		});
+		expect(updatedInSecond.content).toContain("[F:Orc|HP 3]");
+		expect(updatedInSecond.content).toContain("[F:Goblin|HP 4]");
+
+		const removedFromSecond = api.combat.mutate.removeCombatantInContent(multi, secondEncounterId, "Orc");
+		expect(removedFromSecond.content).toBe("[COMBAT]\n[F:Goblin|HP 4]\n[/COMBAT]\n[COMBAT]\n[/COMBAT]");
 	});
 
 	test("serializes and mutates progress through the public API", async () => {

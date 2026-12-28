@@ -1,7 +1,7 @@
 import type { App, TFile } from "obsidian";
 import type { LonelogSettings } from "./settings";
 import { NotationParser, type ParsedElements, type ParsedItem, type ParsedProgress, type ParsedRoom } from "./utils/parser";
-import { applyThreadOperations, parseTagForReading } from "./utils/tag-syntax";
+import { applyThreadOperations, normalizeLegacyTag, parseTagForReading } from "./utils/tag-syntax";
 import { tokenizeLine, tokenizeLines, type Token } from "./utils/lonelog-tokenizer";
 import { PartylogParser, type PartylogParsedDocument } from "./utils/partylog-parser";
 import { normalizeRoomExit, serializeRoomTag } from "./utils/room-syntax";
@@ -1212,9 +1212,13 @@ function updateRoomWith(content: string, roomId: string, updater: (room: ParsedR
 }
 
 function serializeCombatantTag(input: LonelogApiCombatantInput): string {
-	const prefix = input.type === "pc" ? "PC" : "F";
-	const stats = input.stats && input.stats.length > 0 ? `|${input.stats.join("|")}` : "";
-	return `[${prefix}:${input.name}${stats}]`;
+	const prefix = input.type === "pc" ? "PC" : input.type === "ally" ? "N" : "F";
+	const name = input.name.trim();
+	const canonicalStats = (input.stats ?? [])
+		.map((stat) => stat.trim())
+		.filter((stat) => stat.length > 0);
+	const stats = canonicalStats.length > 0 ? `|${canonicalStats.join("|")}` : "";
+	return normalizeLegacyTag(`[${prefix}:${name}${stats}]`);
 }
 
 function serializeCombatEncounterBlock(): string {
@@ -1296,7 +1300,10 @@ function updateCombatantInEncounterContent(
 	});
 	const lines = splitContentLines(content);
 	const lineIndex = combatant.line;
-	lines[lineIndex] = lines[lineIndex]?.replace(/\[(?:PC|F):[^\]]+\]/, nextTag) ?? nextTag;
+	const targetPattern = new RegExp(
+		`\\[(?:PC|N|F):${escapeRegex(input.name)}(?=[\\s|\\]])[^\\]]*\\]`
+	);
+	lines[lineIndex] = lines[lineIndex]?.replace(targetPattern, nextTag) ?? nextTag;
 	return {
 		content: joinContentLines(lines),
 		value: nextTag,
