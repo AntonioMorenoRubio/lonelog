@@ -157,6 +157,43 @@ describe('Combat Add-on 1.2.0', () => {
 		expect(parsed.combat[0]?.combatants.get('Jordan')?.stats).toEqual(['ally', 'HP 8', 'pos:Close']);
 	});
 
+	test('movement brackets update the acting combatant position and roll context does not mutate state', () => {
+		const content = [
+			'[COMBAT]',
+			'[F:Thug A|HP 6|pos:Close]',
+			'[PC:Alex|HP 12|pos:Far]',
+			'Rd1',
+			'@(Thug A) Rushes in [Close>Engaged]',
+			'@ Steps closer [Far→Close]',
+			'@ Attack',
+			'd: +[flanking, high ground] -[staggered] d20+5=18 vs AC 13 -> Hit',
+			'd: Damage 1d8=5',
+			'[/COMBAT]',
+		].join('\n');
+
+		const parsed = NotationParser.parse(content);
+		expect(parsed.combat[0]?.combatants.get('Thug A')?.stats).toEqual(['HP 6', 'pos:Engaged']);
+		expect(parsed.combat[0]?.combatants.get('Alex')?.stats).toEqual(['HP 12', 'pos:Close']);
+		expect(parsed.combat[0]?.combatants.size).toBe(2);
+	});
+
+	test('movement updates only the helper in lead/assist and both in joint actions', () => {
+		const content = [
+			'[COMBAT]',
+			'[PC:Alex|HP 12|pos:Far]',
+			'[PC:Jordan|HP 8|pos:Far]',
+			'[PC:Elara|HP 10|pos:Far]',
+			'@(Alex > Jordan) Cover the advance [Far>Close]',
+			'@(Jordan+Elara) Joint push [Far>Engaged]',
+			'[/COMBAT]',
+		].join('\n');
+
+		const parsed = NotationParser.parse(content);
+		expect(parsed.combat[0]?.combatants.get('Alex')?.stats).toEqual(['HP 12', 'pos:Close']);
+		expect(parsed.combat[0]?.combatants.get('Jordan')?.stats).toEqual(['HP 8', 'pos:Engaged']);
+		expect(parsed.combat[0]?.combatants.get('Elara')?.stats).toEqual(['HP 10', 'pos:Engaged']);
+	});
+
 	test('exposes combat tag and scanning helpers', () => {
 		const reading = parseCombatantTag('[F:Thug A|HP 6|pos:Close]');
 		expect(reading).not.toBeNull();

@@ -89,6 +89,66 @@ export function applyCombatantTag(
 	return applyTagOperations(existingStats, reading.operations);
 }
 
+const ACTION_PREFIX_RE = /^\s*(?:Rd\d+\s+)?@(?:\(([^)]+)\))?/i;
+const MOVEMENT_RE = /\[([^[\]|:>→]+?)\s*(?:>|→)\s*([^[\]|:>→]+?)\]/g;
+
+function parseMovementActors(
+	line: string,
+	encounter: ParsedCombatEncounter
+): ParsedCombatant[] {
+	const action = ACTION_PREFIX_RE.exec(line);
+	if (!action) return [];
+
+	const actorExpression = action[1]?.trim();
+	if (actorExpression) {
+		const names = actorExpression.includes(">") || actorExpression.includes("→")
+			? [actorExpression.split(/[>→]/)[0]?.trim() ?? ""]
+			: actorExpression.split("+").map((name) => name.trim());
+		return names
+			.filter(Boolean)
+			.map((name) => encounter.combatants.get(name))
+			.filter((combatant): combatant is ParsedCombatant => combatant !== undefined);
+	}
+
+	const pcs = Array.from(encounter.combatants.values()).filter((combatant) => combatant.type === "pc");
+	return pcs.length === 1 ? pcs : [];
+}
+
+/**
+ * Apply movement brackets such as [Close>Engaged] on an action line to the
+ * acting combatant's `pos:` category. For @(A > B) only the helper A moves;
+ * for @(A+B) both actors move. Bare @ resolves only when the encounter has a
+ * single PC, so there is no ambiguity about who moved.
+ */
+function applyMovement(encounter: ParsedCombatEncounter, line: string): void {
+	const actors = parseMovementActors(line, encounter);
+	if (actors.length === 0) return;
+
+	MOVEMENT_RE.lastIndex = 0;
+	let match: RegExpExecArray | null;
+	let target: string | undefined;
+
+	while ((match = MOVEMENT_RE.exec(line)) !== null) {
+		if (match[2]?.trim()) {
+			target = match[2].trim();
+		}
+	}
+
+	if (!target) return;
+
+	for (const actor of actors) {
+		const nextStats = applyTagOperations(actor.stats, [{
+			kind: "category-set",
+			category: "pos",
+			values: [target],
+		}]);
+		encounter.combatants.set(actor.name, {
+			...actor,
+			stats: nextStats,
+		});
+	}
+}
+
 export function isCombatStartLine(line: string): boolean {
 	return /\[(?!\/)COMBAT\]/i.test(line);
 }
@@ -258,6 +318,9 @@ export function parseCombatContent(content: string): ParsedCombatEncounter[] {
 		const scan = scanCombatTagLine(line, null, index);
 		applyTags(scan.tags);
 		multilineTag = scan.state;
+		if (!multilineTag) {
+			applyMovement(currentEncounter, line);
+		}
 	});
 
 	if (currentEncounter) {
