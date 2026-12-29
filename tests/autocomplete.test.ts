@@ -250,6 +250,53 @@ describe("LonelogAutoComplete combat foe isolation", () => {
 		});
 	});
 
+	test("suggests wargaming units, forces and scenarios", () => {
+		const content = [
+			"[Force:Reiklanders|leader:Captain Streng|units 3]",
+			"[BATTLE]",
+			"[Scenario:Raid on the Mill|goal:Hold|turns 7]",
+			"[Unit:Rifles|×10|status:Steady]",
+			"[Unit:",
+		].join("\n");
+		const unitAutocomplete = new LonelogAutoComplete(
+			{} as never,
+			createPlugin({ enableWargamingAddon: true })
+		);
+		const units = getSuggestionResults(unitAutocomplete, content, 4) as Array<{ name: string; type: string; displayText: string }>;
+		expect(units).toHaveLength(1);
+		expect(units[0]).toMatchObject({
+			name: "Rifles",
+			type: "unit",
+			displayText: "Rifles [×10] (Steady)",
+		});
+
+		const forceContent = content.replace(/\[Unit:$/m, "[Force:");
+		const forceAutocomplete = new LonelogAutoComplete(
+			{} as never,
+			createPlugin({ enableWargamingAddon: true })
+		);
+		const forces = getSuggestionResults(forceAutocomplete, forceContent, 4) as Array<{ name: string; type: string; displayText: string }>;
+		expect(forces).toHaveLength(1);
+		expect(forces[0]).toMatchObject({
+			name: "Reiklanders",
+			type: "force",
+			displayText: "Reiklanders (units 3)",
+		});
+
+		const scenarioContent = content.replace(/\[Unit:$/m, "[Scenario:");
+		const scenarioAutocomplete = new LonelogAutoComplete(
+			{} as never,
+			createPlugin({ enableWargamingAddon: true })
+		);
+		const scenarios = getSuggestionResults(scenarioAutocomplete, scenarioContent, 4) as Array<{ name: string; type: string; displayText: string }>;
+		expect(scenarios).toHaveLength(1);
+		expect(scenarios[0]).toMatchObject({
+			name: "Raid on the Mill",
+			type: "scenario",
+			displayText: "Raid on the Mill [7]",
+		});
+	});
+
 	test("renders room suggestions with prefix, description and statuses", () => {
 		const content = [
 			"[R:3|status:cleared, looted|library|exits:N R2]",

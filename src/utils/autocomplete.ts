@@ -18,7 +18,7 @@ import type LonelogPlugin from "../main";
 
 interface TagSuggestion {
 	name: string;
-	type: "npc" | "location" | "thread" | "pc" | "clock" | "track" | "timer" | "room" | "inventory" | "wealth" | "deck" | "foe";
+	type: "npc" | "location" | "thread" | "pc" | "clock" | "track" | "timer" | "room" | "inventory" | "wealth" | "deck" | "unit" | "force" | "scenario" | "foe";
 	tags?: string[];
 	current?: number;
 	max?: number;
@@ -59,7 +59,7 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 		const beforeCursor = line.substring(0, cursor.ch);
 
 		// Single regex for all tags supporting optional '#' prefix
-		const tagMatch = beforeCursor.match(/\[(#)?(N|L|Thread|PC|E|Clock|Track|Timer|R|Inv|Wealth|Deck|F):([^\]|]*)$/i);
+		const tagMatch = beforeCursor.match(/\[(#)?(N|L|Thread|PC|E|Clock|Track|Timer|R|Inv|Wealth|Deck|Unit|Force|Scenario|F):([^\]|]*)$/i);
 		if (tagMatch) {
 			const query = tagMatch[3] || "";
 			const start = cursor.ch - query.length;
@@ -141,6 +141,12 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 			return this.getWealthSuggestions(query);
 		} else if (/\[(#)?Deck:[^\]|]*$/i.test(beforeCursor)) {
 			return this.getDeckSuggestions(query);
+		} else if (/\[(#)?Unit:[^\]|]*$/i.test(beforeCursor)) {
+			return this.getUnitSuggestions(query);
+		} else if (/\[(#)?Force:[^\]|]*$/i.test(beforeCursor)) {
+			return this.getForceSuggestions(query);
+		} else if (/\[(#)?Scenario:[^\]|]*$/i.test(beforeCursor)) {
+			return this.getScenarioSuggestions(query);
 		} else if (/\[(#)?F:[^\]|]*$/i.test(beforeCursor)) {
 			return this.getFoeSuggestions(query, context.start.line);
 		}
@@ -391,6 +397,78 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 	}
 
 	/**
+	 * Get Unit suggestions
+	 */
+	private getUnitSuggestions(query: string): TagSuggestion[] {
+		if (!this.parsedElements) return [];
+
+		const suggestions: TagSuggestion[] = [];
+		for (const [name, unit] of this.parsedElements.units.entries()) {
+			if (query === "" || name.toLowerCase().includes(query)) {
+				let displayText = name;
+				if (unit.count !== undefined) displayText += ` [×${unit.count}]`;
+				if (unit.status) displayText += ` (${unit.status})`;
+
+				suggestions.push({
+					name,
+					type: "unit",
+					tags: unit.tags,
+					displayText,
+				});
+			}
+		}
+		return this.sortSuggestions(suggestions, query);
+	}
+
+	/**
+	 * Get Force suggestions
+	 */
+	private getForceSuggestions(query: string): TagSuggestion[] {
+		if (!this.parsedElements) return [];
+
+		const suggestions: TagSuggestion[] = [];
+		for (const [name, force] of this.parsedElements.forces.entries()) {
+			if (query === "" || name.toLowerCase().includes(query)) {
+				let displayText = name;
+				if (force.strength) displayText += ` (${force.strength})`;
+
+				suggestions.push({
+					name,
+					type: "force",
+					tags: force.tags,
+					displayText,
+				});
+			}
+		}
+		return this.sortSuggestions(suggestions, query);
+	}
+
+	/**
+	 * Get Scenario suggestions
+	 */
+	private getScenarioSuggestions(query: string): TagSuggestion[] {
+		if (!this.parsedElements) return [];
+
+		const scenarios = new Map<string, TagSuggestion>();
+		for (const battle of this.parsedElements.battles) {
+			const scenario = battle.scenario;
+			if (!scenario) continue;
+			if (query !== "" && !scenario.name.toLowerCase().includes(query)) continue;
+			if (scenarios.has(scenario.name)) continue;
+
+			let displayText = scenario.name;
+			if (scenario.turns) displayText += ` [${scenario.turns}]`;
+
+			scenarios.set(scenario.name, {
+				name: scenario.name,
+				type: "scenario",
+				displayText,
+			});
+		}
+		return this.sortSuggestions(Array.from(scenarios.values()), query);
+	}
+
+	/**
 	 * Get Foe suggestions
 	 */
 	private getFoeSuggestions(query: string, cursorLine: number): TagSuggestion[] {
@@ -472,7 +550,11 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 
 		// Name and type
 		const nameEl = container.createDiv({ cls: "lonelog-suggestion-name" });
-		nameEl.setText(suggestion.type === "room" || suggestion.type === "deck" ? suggestion.displayText : suggestion.name);
+		nameEl.setText(
+			["room", "deck", "unit", "force", "scenario"].includes(suggestion.type)
+				? suggestion.displayText
+				: suggestion.name
+		);
 
 		// Tags/state info or progress info
 		if (suggestion.tags && suggestion.tags.length > 0) {
@@ -553,6 +635,9 @@ export class LonelogAutoComplete extends EditorSuggest<TagSuggestion> {
 				case "inventory":
 				case "wealth":
 				case "deck":
+				case "unit":
+				case "force":
+				case "scenario":
 					insertion = `${suggestion.name}`;
 					break;
 			}

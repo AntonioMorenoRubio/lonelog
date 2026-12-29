@@ -30,9 +30,15 @@ export type TokenType =
 	| "header"      // === Session === etc.
 	| "narrative"   // \--- or ---\ at line start
 	| "round"       // Rd# at line start
+	| "turn"        // Tn# at line start
 	| "combat-block" // [COMBAT] at line start
+	| "battle-block" // [BATTLE] at line start
+	| "campaign-block" // [CAMPAIGN] at line start
 	| "dungeon-block" // [DUNGEON STATUS] at line start
 	| "foe"         // [F:...] tag
+	| "unit"        // [Unit:...] tag
+	| "force"       // [Force:...] tag
+	| "scenario"    // [Scenario:...] tag
 	| "room"        // [R:...] tag
 	| "resources-block" // [RESOURCES] at line start
 	| "inventory"   // [Inv:...] tag
@@ -72,7 +78,10 @@ const LINE_START_PATTERNS: Array<{ pattern: RegExp; type: Exclude<TokenType, "re
 	{ pattern: /^(?:###\s*(?:Scene|Escena)\b|(?:###\s*)?T?\d*-?S\d+(?:\.\d+|[a-z])?\b)/i, type: "scene" },
 	{ pattern: /^(?:={3,}.+?={3,}|##\s+Sesi[óo]n\b|##\s+Session\b)/i, type: "header" },
 	{ pattern: /^Rd\d+\b/i, type: "round" },
+	{ pattern: /^Tn\d+(?:-\d+)?\b(?:\s+[A-Za-z]+:)?/i, type: "turn" },
 	{ pattern: /^\[\/?COMBAT\]/i, type: "combat-block" },
+	{ pattern: /^\[\/?BATTLE\]/i, type: "battle-block" },
+	{ pattern: /^\[\/?CAMPAIGN\]/i, type: "campaign-block" },
 	{ pattern: /^\[\/?DUNGEON STATUS\]/i, type: "dungeon-block" },
 	{ pattern: /^\[\/?RESOURCES\]/i, type: "resources-block" },
 	{ pattern: /^(?:PC|N|[^:]+?)\s?(?:\([^)]+\))?:\s*".*?"/i, type: "dialogue" },
@@ -82,8 +91,8 @@ const LINE_START_PATTERNS: Array<{ pattern: RegExp; type: Exclude<TokenType, "re
 const RESULT_ARROW_RE = /->/g;
 
 /** Bracket tag pattern — supports multi-line and inline update suffix like [Clock:Name 0/6 ->2/6] or [Track:Name 1.5/10] */
-const BRACKET_TAG_RE = /\[(?:#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Deck|Party|Faction|Goal|Quest|Loot|Advance|OOC)):[^\]]*(?:->\s*[\d./]+)?\]/g;
-const MULTILINE_TAG_START_RE = /\[(#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Deck|Party|Faction|Goal|Quest|Loot|Advance|OOC)):/i;
+const BRACKET_TAG_RE = /\[(?:#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Deck|Unit|Force|Scenario|Party|Faction|Goal|Quest|Loot|Advance|OOC)):[^\]]*(?:->\s*[\d./]+)?\]/g;
+const MULTILINE_TAG_START_RE = /\[(#?(?:N|L|PC|Thread|E|Clock|Track|Timer|F|R|Inv|Wealth|Deck|Unit|Force|Scenario|Party|Faction|Goal|Quest|Loot|Advance|OOC)):/i;
 
 function getTagTokenType(tagText: string): TokenType {
 	if (tagText.startsWith("[F:") || tagText.startsWith("[#F:")) return "foe";
@@ -91,10 +100,13 @@ function getTagTokenType(tagText: string): TokenType {
 	if (tagText.startsWith("[Inv:") || tagText.startsWith("[#Inv:")) return "inventory";
 	if (tagText.startsWith("[Wealth:") || tagText.startsWith("[#Wealth:")) return "wealth";
 	if (tagText.startsWith("[Deck:") || tagText.startsWith("[#Deck:")) return "deck";
+	if (/^\[#?Unit:/i.test(tagText)) return "unit";
+	if (/^\[#?Force:/i.test(tagText)) return "force";
+	if (/^\[#?Scenario:/i.test(tagText)) return "scenario";
 	return "tag";
 }
 
-const COMBAT_BLOCK_RE = /\[\/?COMBAT\]/gi;
+const COMBAT_BLOCK_RE = /\[\/?(?:COMBAT|BATTLE|CAMPAIGN)\]/gi;
 
 function buildInlineTagTokens(lineText: string): InlineTokenMatch[] {
 	const inlineTokens: InlineTokenMatch[] = [];
@@ -112,10 +124,16 @@ function buildInlineTagTokens(lineText: string): InlineTokenMatch[] {
 
 	COMBAT_BLOCK_RE.lastIndex = 0;
 	while ((match = COMBAT_BLOCK_RE.exec(lineText)) !== null) {
+		const blockText = match[0].toUpperCase();
+		const type: TokenType = blockText.includes("BATTLE")
+			? "battle-block"
+			: blockText.includes("CAMPAIGN")
+				? "campaign-block"
+				: "combat-block";
 		inlineTokens.push({
 			start: match.index,
 			end: match.index + match[0].length,
-			type: "combat-block",
+			type,
 		});
 	}
 

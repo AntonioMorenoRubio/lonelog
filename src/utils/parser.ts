@@ -26,8 +26,16 @@ import {
 	type ParsedCombatant,
 	type ParsedCombatEncounter,
 } from "./combat-syntax";
+import {
+	parseWargamingContent,
+	type ParsedBattle,
+	type ParsedCampaignBlock,
+	type ParsedForce,
+	type ParsedUnit,
+} from "./wargaming-syntax";
 
 export type { ParsedCombatant, ParsedCombatEncounter };
+export type { ParsedBattle, ParsedCampaignBlock, ParsedForce, ParsedUnit };
 
 
 /**
@@ -404,6 +412,10 @@ export interface ParsedElements {
 	wealth: Map<string, string>; // Legacy flattened/current wealth state
 	wealthByOwner: Map<string, Map<string, string>>; // Owner -> currency -> amount ("" = legacy ownerless)
 	decks: Map<string, ParsedDeck>;
+	units: Map<string, ParsedUnit>;
+	forces: Map<string, ParsedForce>;
+	battles: ParsedBattle[];
+	campaigns: ParsedCampaignBlock[];
 	progress: ParsedProgress[];
 	events: ParsedEventDeclaration[];
 	sessions: ParsedSession[];
@@ -495,9 +507,14 @@ export class NotationParser {
 		const wealth = parsedWealth.wealth;
 		const wealthByOwner = parsedWealth.wealthByOwner;
 		const decks = parseDeckTags(scopedContent);
+		const wargaming = parseWargamingContent(scopedContent);
 
 		const result: ParsedElements = {
-			npcs, locations, events, threads, pcs, rooms, progress, sessions, combat, inventory, wealth, wealthByOwner, decks
+			npcs, locations, events, threads, pcs, rooms, progress, sessions, combat, inventory, wealth, wealthByOwner, decks,
+			units: wargaming.units,
+			forces: wargaming.forces,
+			battles: wargaming.battles,
+			campaigns: wargaming.campaigns,
 		};
 
 		// Update cache

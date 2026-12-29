@@ -1,6 +1,6 @@
 import type { App, TFile } from "obsidian";
 import type { LonelogSettings } from "./settings";
-import { NotationParser, type ParsedDeck, type ParsedElements, type ParsedItem, type ParsedProgress, type ParsedRoom } from "./utils/parser";
+import { NotationParser, type ParsedBattle, type ParsedCampaignBlock, type ParsedDeck, type ParsedElements, type ParsedForce, type ParsedItem, type ParsedProgress, type ParsedRoom, type ParsedUnit } from "./utils/parser";
 import { applyThreadOperations, normalizeLegacyTag, parseTagForReading } from "./utils/tag-syntax";
 import { tokenizeLine, tokenizeLines, type Token } from "./utils/lonelog-tokenizer";
 import { PartylogParser, type PartylogParsedDocument } from "./utils/partylog-parser";
@@ -25,6 +25,7 @@ const VIEW_TYPES = {
 	dungeon: "lonelog-dungeon-view",
 	resources: "lonelog-resource-view",
 	decks: "lonelog-deck-view",
+	wargaming: "lonelog-wargaming-view",
 	partylogDashboard: "lonelog-partylog-dashboard",
 } as const;
 
@@ -335,6 +336,25 @@ export interface LonelogApi {
 			upsertDeckInFile(file: TFile, input: LonelogApiDeckTagInput): Promise<LonelogApiMutationResult<string>>;
 		};
 	};
+	wargaming: {
+		parseContent(content: string): {
+			battles: ParsedBattle[];
+			campaigns: ParsedCampaignBlock[];
+			units: Map<string, ParsedUnit>;
+			forces: Map<string, ParsedForce>;
+		};
+		parseFile(file: TFile): Promise<{
+			battles: ParsedBattle[];
+			campaigns: ParsedCampaignBlock[];
+			units: Map<string, ParsedUnit>;
+			forces: Map<string, ParsedForce>;
+		}>;
+		listBattles(content: string): ParsedBattle[];
+		listUnits(content: string): ParsedUnit[];
+		listForces(content: string): ParsedForce[];
+		isEnabled(): boolean;
+		openView(): Promise<void>;
+	};
 	progress: {
 		parseContent(content: string): ParsedElements["progress"];
 		parseFile(file: TFile): Promise<ParsedElements["progress"]>;
@@ -431,6 +451,7 @@ export interface LonelogApi {
 		openDungeonStatus(): Promise<void>;
 		openResources(): Promise<void>;
 		openDecks(): Promise<void>;
+		openWargaming(): Promise<void>;
 		openPartylogDashboard(): Promise<void>;
 		openViewSelector(): void;
 	};
@@ -449,6 +470,7 @@ export interface LonelogApiCapabilities {
 		resources: true;
 		combat: true;
 		cards: true;
+		wargaming: true;
 		progress: true;
 		partylog: true;
 	};
@@ -512,6 +534,7 @@ export interface LonelogApiCapabilities {
 		dungeonStatus: true;
 		resources: true;
 		decks: true;
+		wargaming: true;
 		partylogDashboard: true;
 		viewSelector: true;
 	};
@@ -819,6 +842,7 @@ function getModuleInfo(): Record<string, LonelogApiModuleInfo> {
 		resources: { name: "resources", version: "1", stability: "stable", deprecated: false, replacement: null },
 		combat: { name: "combat", version: "1", stability: "stable", deprecated: false, replacement: null },
 		cards: { name: "cards", version: "1", stability: "stable", deprecated: false, replacement: null },
+		wargaming: { name: "wargaming", version: "1", stability: "stable", deprecated: false, replacement: null },
 		progress: { name: "progress", version: "1", stability: "stable", deprecated: false, replacement: null },
 		partylog: { name: "partylog", version: "1", stability: "stable", deprecated: false, replacement: null },
 		info: { name: "info", version: "1", stability: "stable", deprecated: false, replacement: null },
@@ -1625,6 +1649,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						resources: true,
 						combat: true,
 						cards: true,
+						wargaming: true,
 						progress: true,
 						partylog: true,
 					},
@@ -1688,6 +1713,7 @@ export function createLonelogApi(host: LonelogApiHost): {
 						dungeonStatus: true,
 						resources: true,
 						decks: true,
+						wargaming: true,
 						partylogDashboard: true,
 						viewSelector: true,
 					},
@@ -2428,6 +2454,42 @@ export function createLonelogApi(host: LonelogApiHost): {
 				},
 			},
 		},
+		wargaming: {
+			parseContent(content: string) {
+				const parsed = NotationParser.parse(content);
+				return {
+					battles: parsed.battles,
+					campaigns: parsed.campaigns,
+					units: parsed.units,
+					forces: parsed.forces,
+				};
+			},
+			async parseFile(file: TFile) {
+				const content = await readMarkdownFile(host, file);
+				const parsed = NotationParser.parse(content);
+				return {
+					battles: parsed.battles,
+					campaigns: parsed.campaigns,
+					units: parsed.units,
+					forces: parsed.forces,
+				};
+			},
+			listBattles(content: string): ParsedBattle[] {
+				return NotationParser.parse(content).battles;
+			},
+			listUnits(content: string): ParsedUnit[] {
+				return Array.from(NotationParser.parse(content).units.values());
+			},
+			listForces(content: string): ParsedForce[] {
+				return Array.from(NotationParser.parse(content).forces.values());
+			},
+			isEnabled(): boolean {
+				return host.settings.enableWargamingAddon;
+			},
+			openView(): Promise<void> {
+				return host.activateView(VIEW_TYPES.wargaming);
+			},
+		},
 		progress: {
 			parseContent(content: string): ParsedElements["progress"] {
 				return NotationParser.parse(content).progress;
@@ -2786,6 +2848,9 @@ export function createLonelogApi(host: LonelogApiHost): {
 			},
 			openDecks(): Promise<void> {
 				return host.activateView(VIEW_TYPES.decks);
+			},
+			openWargaming(): Promise<void> {
+				return host.activateView(VIEW_TYPES.wargaming);
 			},
 			openPartylogDashboard(): Promise<void> {
 				return host.activateView(VIEW_TYPES.partylogDashboard);

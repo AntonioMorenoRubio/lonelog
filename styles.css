@@ -598,7 +598,28 @@ If your plugin does not need CSS, delete this file.
 	letter-spacing: 1px;
 }
 
+.ll-turn {
+	color: var(--ll-round-color, #22c55e);
+	font-weight: 700;
+	border-bottom: 2px solid var(--ll-round-color, #22c55e);
+	padding-bottom: 1px;
+}
+
+.ll-battle-block,
+.ll-campaign-block {
+	color: var(--ll-combat-color, #ef4444);
+	font-weight: 700;
+	letter-spacing: 1px;
+}
+
 .ll-foe {
+	color: var(--ll-foe-color, #c2410c);
+	font-weight: 600;
+}
+
+.ll-unit,
+.ll-force,
+.ll-scenario {
 	color: var(--ll-foe-color, #c2410c);
 	font-weight: 600;
 }
@@ -804,7 +825,28 @@ If your plugin does not need CSS, delete this file.
 	letter-spacing: 1px;
 }
 
+.ll-ed-turn {
+	color: var(--ll-round-color, #22c55e);
+	font-weight: 700;
+	border-bottom: 2px solid var(--ll-round-color, #22c55e);
+	padding-bottom: 1px;
+}
+
+.ll-ed-battle-block,
+.ll-ed-campaign-block {
+	color: var(--ll-combat-color, #ef4444);
+	font-weight: 700;
+	letter-spacing: 1px;
+}
+
 .ll-ed-foe {
+	color: var(--ll-foe-color, #c2410c);
+	font-weight: 600;
+}
+
+.ll-ed-unit,
+.ll-ed-force,
+.ll-ed-scenario {
 	color: var(--ll-foe-color, #c2410c);
 	font-weight: 600;
 }
@@ -2306,6 +2348,103 @@ If your plugin does not need CSS, delete this file.
 	min-width: 240px;
 	font-family: var(--font-monospace);
 	font-size: 12px;
+}
+
+/* ── Solo Wargaming view ─────────────────────────────────── */
+
+.ll-wg-block {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.ll-wg-turn-badge,
+.ll-wg-status,
+.ll-wg-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 0.1rem 0.45rem;
+	border-radius: 999px;
+	border: 1px solid var(--background-modifier-border);
+	font-size: 0.75rem;
+	line-height: 1.35;
+}
+
+.ll-wg-turn-badge {
+	font-family: var(--font-monospace);
+	font-weight: 700;
+	color: var(--text-normal);
+}
+
+.ll-wg-status {
+	color: var(--text-muted);
+}
+
+.ll-wg-scenario {
+	padding: 0.45rem 0.6rem;
+	border-radius: 8px;
+	background: var(--background-primary-alt);
+}
+
+.ll-wg-scenario-name {
+	font-weight: 700;
+	margin-bottom: 0.2rem;
+}
+
+.ll-wg-meta {
+	font-size: 0.8rem;
+	line-height: 1.35;
+	color: var(--text-muted);
+}
+
+.ll-wg-section h5 {
+	margin: 0.35rem 0;
+	font-size: 0.78rem;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-muted);
+}
+
+.ll-wg-cards {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+}
+
+.ll-wg-card {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35rem;
+	padding: 0.45rem 0.55rem;
+	border-radius: 8px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+
+.ll-wg-card.is-out {
+	opacity: 0.65;
+}
+
+.ll-wg-card-name-row {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	width: 100%;
+}
+
+.ll-wg-name {
+	font-weight: 700;
+	background: transparent;
+	border: none;
+	padding: 0;
+	text-align: left;
+	cursor: pointer;
+}
+
+.ll-wg-count {
+	font-family: var(--font-monospace);
+	font-weight: 700;
 }
 
 /* Reduced boldness overrides */

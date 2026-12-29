@@ -37,6 +37,7 @@ export interface LonelogSettings {
 	enableResourceAddon: boolean;
 	enablePartylogAddon: boolean;
 	enableCardAddon: boolean;
+	enableWargamingAddon: boolean;
 	enableDiceNotationAddon: boolean;
 
 	// Dice roller output settings
@@ -116,6 +117,7 @@ export const DEFAULT_SETTINGS: LonelogSettings = {
 	enableResourceAddon: false,
 	enablePartylogAddon: false,
 	enableCardAddon: false,
+	enableWargamingAddon: false,
 	enableDiceNotationAddon: false,
 
 	// Dice output defaults
@@ -498,7 +500,8 @@ export class LonelogSettingTab extends PluginSettingTab {
 					.addOption("lonelog-scene-nav", t("views.scene-title"))
 					.addOption("lonelog-combat-view", t("views.combat-tracker-title"))
 					.addOption("lonelog-partylog-dashboard", t("views.partylog-dashboard-title"))
-					.addOption("lonelog-deck-view", t("views.decks-title"));
+					.addOption("lonelog-deck-view", t("views.decks-title"))
+					.addOption("lonelog-wargaming-view", t("views.wargaming-title"));
 
 				dropdown
 					.setValue(this.plugin.settings.defaultRibbonView)
@@ -924,6 +927,20 @@ export class LonelogSettingTab extends PluginSettingTab {
 					})
 			);
 		this.addAddonBadge(cardSetting, this.plugin.settings.enableCardAddon);
+
+		const wargamingSetting = new Setting(cardsSection)
+			.setName(t("settings.enable-wargaming"))
+			.setDesc(t("settings.enable-wargaming-desc"))
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.enableWargamingAddon)
+					.onChange(async (value) => {
+						this.plugin.settings.enableWargamingAddon = value;
+						await this.plugin.saveSettings();
+						this.render();
+					})
+			);
+		this.addAddonBadge(wargamingSetting, this.plugin.settings.enableWargamingAddon);
 
 		const diceNotationSetting = new Setting(cardsSection)
 			.setName(t("settings.enable-dice-notation"))

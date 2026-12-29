@@ -2,6 +2,10 @@ import {
 	NotationParser,
 	ParsedCombatEncounter,
 	ParsedDeck,
+	ParsedBattle,
+	ParsedCampaignBlock,
+	ParsedForce,
+	ParsedUnit,
 	ParsedEntity,
 	ParsedEventDeclaration,
 	ParsedItem,
@@ -197,6 +201,10 @@ export interface PartylogParsedDocument {
 	progress: ParsedProgress[];
 	combat: ParsedCombatEncounter[];
 	decks: Map<string, ParsedDeck>;
+	units: Map<string, ParsedUnit>;
+	forces: Map<string, ParsedForce>;
+	battles: ParsedBattle[];
+	campaigns: ParsedCampaignBlock[];
 	timeline: PartylogTimelineEntry[];
 	roster: Map<string, PartylogRosterEntry>;
 	partyResources: Map<string, PartylogResourceState>;
@@ -269,6 +277,10 @@ export class PartylogParser {
 			progress: base.progress,
 			combat: base.combat,
 			decks: base.decks,
+			units: base.units,
+			forces: base.forces,
+			battles: base.battles,
+			campaigns: base.campaigns,
 			timeline: parsedBlocks.timeline,
 			roster,
 			partyResources: parsedBlocks.partyResources,

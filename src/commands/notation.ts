@@ -380,6 +380,69 @@ export class NotationCommands {
 		editor.setCursor({ line: cursor.line + 1, ch: 0 });
 	}
 
+	static insertBattleBlock(editor: Editor, settings: LonelogSettings): void {
+		const text = "[BATTLE]\n\n[/BATTLE]";
+		const cursor = editor.getCursor();
+		editor.replaceSelection(text);
+
+		if (settings.smartCursorPositioning) {
+			editor.setCursor({ line: cursor.line + 1, ch: 0 });
+		}
+	}
+
+	static insertCampaignBlock(editor: Editor, settings: LonelogSettings): void {
+		const text = "[CAMPAIGN]\n\n[/CAMPAIGN]";
+		const cursor = editor.getCursor();
+		editor.replaceSelection(text);
+
+		if (settings.smartCursorPositioning) {
+			editor.setCursor({ line: cursor.line + 1, ch: 0 });
+		}
+	}
+
+	static insertTurnMarker(editor: Editor): void {
+		editor.replaceSelection("Tn1 ");
+	}
+
+	static insertUnitTag(editor: Editor, settings: LonelogSettings): void {
+		const text = "[Unit:Name|×1|status:Fresh]";
+		const cursor = editor.getCursor();
+		editor.replaceSelection(text);
+
+		if (settings.smartCursorPositioning) {
+			editor.setSelection(
+				{ line: cursor.line, ch: cursor.ch + 6 },
+				{ line: cursor.line, ch: cursor.ch + 10 }
+			);
+		}
+	}
+
+	static insertForceTag(editor: Editor, settings: LonelogSettings): void {
+		const text = "[Force:Name|leader:|units 1|goal:]";
+		const cursor = editor.getCursor();
+		editor.replaceSelection(text);
+
+		if (settings.smartCursorPositioning) {
+			editor.setSelection(
+				{ line: cursor.line, ch: cursor.ch + 7 },
+				{ line: cursor.line, ch: cursor.ch + 11 }
+			);
+		}
+	}
+
+	static insertScenarioTag(editor: Editor, settings: LonelogSettings): void {
+		const text = "[Scenario:Name|goal:|turns 6]";
+		const cursor = editor.getCursor();
+		editor.replaceSelection(text);
+
+		if (settings.smartCursorPositioning) {
+			editor.setSelection(
+				{ line: cursor.line, ch: cursor.ch + 10 },
+				{ line: cursor.line, ch: cursor.ch + 14 }
+			);
+		}
+	}
+
 	/**
 	 * @deprecated Use RollManager.processLine instead. Only kept for backward compatibility if needed within this class.
 	 */

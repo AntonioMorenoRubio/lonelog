@@ -22,4 +22,18 @@ describe('Resource Tracking 1.7.0 — wealth', () => {
 		expect(result.wealthByOwner.get('')?.get('Gold')).toBe('99');
 		expect(result.wealth.get('Gold')).toBe('99');
 	});
+
+	test('preserves currency unit suffixes such as gc in absolute values and deltas', () => {
+		const result = NotationParser.parse(`
+			[Wealth:Reiklanders|Gold 50gc]
+			[Wealth:Reiklanders|Gold+35gc]
+			[Wealth:Reiklanders|Gold-8gc]
+			[Wealth:Warband|Gold 50gc|Silver 5sp]
+			[Wealth:Warband|Gold 50gc→60gc]
+		`);
+
+		expect(result.wealthByOwner.get('Reiklanders')?.get('Gold')).toBe('77gc');
+		expect(result.wealthByOwner.get('Warband')?.get('Gold')).toBe('60gc');
+		expect(result.wealthByOwner.get('Warband')?.get('Silver')).toBe('5sp');
+	});
 });

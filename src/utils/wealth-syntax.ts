@@ -19,8 +19,8 @@ export interface ParsedWealthDocument {
 
 function looksLikeCurrencySegment(value: string): boolean {
 	const trimmed = value.trim();
-	return /^(.+?)\s*[+-]\d+(?:\.\d+)?$/.test(trimmed)
-		|| /^(.+?)\s+-?\d+(?:\.\d+)?$/.test(trimmed)
+	return /^(.+?)\s*[+-]\d+(?:\.\d+)?[A-Za-z]*$/.test(trimmed)
+		|| /^(.+?)\s+-?\d+(?:\.\d+)?[A-Za-z]*$/.test(trimmed)
 		|| /[>→]/.test(trimmed);
 }
 
@@ -109,22 +109,43 @@ function applyWealthOperations(
 		}
 
 		if (operation.kind === "replace") {
-			const fromMatch = /^(.+?)\s+(-?\d+(?:\.\d+)?)$/.exec(operation.from.trim());
+			const fromMatch = /^(.+?)\s+(-?\d+(?:\.\d+)?)([A-Za-z]*)$/.exec(operation.from.trim());
 			if (!fromMatch?.[1]) continue;
-			const toMatch = /^(?:.*\s+)?(-?\d+(?:\.\d+)?)$/.exec(operation.to.trim());
+			const toMatch = /^(?:.*\s+)?(-?\d+(?:\.\d+)?)([A-Za-z]*)$/.exec(operation.to.trim());
 			if (!toMatch?.[1]) continue;
 			const currency = fromMatch[1].trim();
-			currencies.set(currency, toMatch[1]);
+			const unit = toMatch[2] || fromMatch[3] || "";
+			currencies.set(currency, `${toMatch[1]}${unit}`);
 			touched.add(currency);
 			continue;
 		}
 
 		if (operation.kind === "add") {
-			const legacyMatch = /^(.+?)\s+(-?\d+(?:\.\d+)?)$/.exec(operation.value.trim());
-			if (!legacyMatch?.[1] || !legacyMatch[2]) continue;
-			const currency = legacyMatch[1].trim();
-			currencies.set(currency, legacyMatch[2]);
-			touched.add(currency);
+			const raw = operation.value.trim();
+			if (!raw) continue;
+
+			const signedDelta = /^(.+?)\s*([+-])(\d+(?:\.\d+)?)([A-Za-z]*)$/.exec(raw);
+			if (signedDelta?.[1] && signedDelta[2] && signedDelta[3]) {
+				const currency = signedDelta[1].trim();
+				const delta = `${signedDelta[2]}${signedDelta[3]}`;
+				const deltaUnit = signedDelta[4] || "";
+				const current = currencies.get(currency) ?? "0";
+				const currentMatch = /^([+-]?\d+(?:\.\d+)?)([A-Za-z]*)$/.exec(current.trim());
+				const baseNumber = currentMatch?.[1] ?? current;
+				const baseUnit = currentMatch?.[2] ?? "";
+				const sum = addSignedDecimalStrings(baseNumber, delta);
+				const unit = deltaUnit || baseUnit;
+				currencies.set(currency, sum !== null ? `${sum}${unit}` : `${delta}${unit}`);
+				touched.add(currency);
+				continue;
+			}
+
+			const absolute = /^(.+?)\s+(-?\d+(?:\.\d+)?)([A-Za-z]*)$/.exec(raw);
+			if (absolute?.[1] && absolute[2] !== undefined) {
+				const currency = absolute[1].trim();
+				currencies.set(currency, `${absolute[2]}${absolute[3] || ""}`);
+				touched.add(currency);
+			}
 		}
 	}
 

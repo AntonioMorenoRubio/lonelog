@@ -15,6 +15,7 @@ import { CombatTrackerView, COMBAT_VIEW_TYPE } from "./ui/combat-view";
 import { DungeonStatusView, DUNGEON_VIEW_TYPE } from "./ui/dungeon-view";
 import { ResourceStatusView, RESOURCE_VIEW_TYPE } from "./ui/resource-view";
 import { DeckView, DECK_VIEW_TYPE } from "./ui/deck-view";
+import { WargamingView, WARGAMING_VIEW_TYPE } from "./ui/wargaming-view";
 import { PartylogDashboardView, PARTYLOG_DASHBOARD_VIEW_TYPE } from "./ui/partylog-dashboard-view";
 import { lonelogBlockProcessor, lonelogGlobalProcessor } from "./utils/reading-highlighter";
 import { lonelogEditorPlugin } from "./utils/editor-highlighter";
@@ -104,6 +105,10 @@ export default class LonelogPlugin extends Plugin {
 			(leaf) => new DeckView(leaf, this)
 		);
 		this.registerView(
+			WARGAMING_VIEW_TYPE,
+			(leaf) => new WargamingView(leaf, this)
+		);
+		this.registerView(
 			PARTYLOG_DASHBOARD_VIEW_TYPE,
 			(leaf) => new PartylogDashboardView(leaf, this)
 		);
@@ -117,6 +122,7 @@ export default class LonelogPlugin extends Plugin {
 		this.app.workspace.detachLeavesOfType(DUNGEON_VIEW_TYPE);
 		this.app.workspace.detachLeavesOfType(RESOURCE_VIEW_TYPE);
 		this.app.workspace.detachLeavesOfType(DECK_VIEW_TYPE);
+		this.app.workspace.detachLeavesOfType(WARGAMING_VIEW_TYPE);
 		this.app.workspace.detachLeavesOfType(PARTYLOG_DASHBOARD_VIEW_TYPE);
 
 		// Register auto-completion
@@ -128,7 +134,8 @@ export default class LonelogPlugin extends Plugin {
 			const defaultView = this.settings.defaultRibbonView;
 			const partylogDisabled = defaultView === PARTYLOG_DASHBOARD_VIEW_TYPE && !this.settings.enablePartylogAddon;
 			const cardsDisabled = defaultView === DECK_VIEW_TYPE && !this.settings.enableCardAddon;
-			if (defaultView && !partylogDisabled && !cardsDisabled) {
+			const wargamingDisabled = defaultView === WARGAMING_VIEW_TYPE && !this.settings.enableWargamingAddon;
+			if (defaultView && !partylogDisabled && !cardsDisabled && !wargamingDisabled) {
 				// Left click with default set: activate it
 				void this.activateView(defaultView);
 			} else {
@@ -595,6 +602,76 @@ export default class LonelogPlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: "insert-battle-block",
+			name: t("commands.insert-battle-block"),
+			editorCheckCallback: (checking: boolean, editor) => {
+				if (checking) return this.settings.enableWargamingAddon;
+				if (editor) NotationCommands.insertBattleBlock(editor, this.settings);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "insert-campaign-block",
+			name: t("commands.insert-campaign-block"),
+			editorCheckCallback: (checking: boolean, editor) => {
+				if (checking) return this.settings.enableWargamingAddon;
+				if (editor) NotationCommands.insertCampaignBlock(editor, this.settings);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "insert-turn-marker",
+			name: t("commands.insert-turn-marker"),
+			editorCheckCallback: (checking: boolean, editor) => {
+				if (checking) return this.settings.enableWargamingAddon;
+				if (editor) NotationCommands.insertTurnMarker(editor);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "insert-unit-tag",
+			name: t("commands.insert-unit-tag"),
+			editorCheckCallback: (checking: boolean, editor) => {
+				if (checking) return this.settings.enableWargamingAddon;
+				if (editor) NotationCommands.insertUnitTag(editor, this.settings);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "insert-force-tag",
+			name: t("commands.insert-force-tag"),
+			editorCheckCallback: (checking: boolean, editor) => {
+				if (checking) return this.settings.enableWargamingAddon;
+				if (editor) NotationCommands.insertForceTag(editor, this.settings);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "insert-scenario-tag",
+			name: t("commands.insert-scenario-tag"),
+			editorCheckCallback: (checking: boolean, editor) => {
+				if (checking) return this.settings.enableWargamingAddon;
+				if (editor) NotationCommands.insertScenarioTag(editor, this.settings);
+				return true;
+			},
+		});
+
+		this.addCommand({
+			id: "open-wargaming",
+			name: t("commands.open-wargaming"),
+			checkCallback: (checking: boolean) => {
+				if (checking) return this.settings.enableWargamingAddon;
+				void this.activateView(WARGAMING_VIEW_TYPE);
+				return true;
+			},
+		});
+
+		this.addCommand({
 			id: "open-view-selector",
 			name: t("commands.open-view-selector"),
 			callback: () => {
@@ -661,6 +738,14 @@ export default class LonelogPlugin extends Plugin {
 				id: DECK_VIEW_TYPE,
 				name: t("views.decks-title"),
 				icon: "layers",
+			});
+		}
+
+		if (this.settings.enableWargamingAddon) {
+			views.push({
+				id: WARGAMING_VIEW_TYPE,
+				name: t("views.wargaming-title"),
+				icon: "shield",
 			});
 		}
 
